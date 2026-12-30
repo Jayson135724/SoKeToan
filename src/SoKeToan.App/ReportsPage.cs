@@ -1,0 +1,72 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using SoKeToan.Core;
+
+namespace SoKeToan.App;
+
+public class ReportsPage : PageBase
+{
+    public static readonly string[] Names =
+    [
+        "Kết quả hoạt động kinh doanh", "Tình hình tài chính", "Bảng cân đối tài khoản", "Công nợ phải thu", "Công nợ phải trả", "Chi tiết công nợ một đối tượng",
+        "Bảng kê hóa đơn bán ra", "Bảng kê hóa đơn mua vào", "Tổng hợp thuế GTGT", "Sổ nhật ký chung", "Sổ chi tiết tài khoản",
+    ];
+    readonly Books books; readonly Reports reports; readonly PeriodBar period = new(); public ListBox Menu { get; } = new() { Width = 270, FontSize = 15 };
+    readonly DataGrid grid = new() { IsReadOnly = true, CanUserSortColumns = false }; readonly TextBlock title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold }, sub = Ui.Hint(""), note = Ui.Hint("");
+    readonly SearchBox account, partner; readonly FrameworkElement accountField, partnerField;
+    public Report? Current { get; private set; }
+
+    public ReportsPage(Books books)
+    {
+        this.books = books; reports = new(books); account = new SearchBox([]); partner = new SearchBox([]);
+        accountField = Ui.Field("Tài khoản", account, 340); partnerField = Ui.Field("Khách hàng / Nhà cung cấp", partner, 340);
+        period.Children.Add(accountField); period.Children.Add(partnerField);
+        foreach (var n in Names) Menu.Items.Add(new ListBoxItem { Content = n, Padding = new(12, 9, 8, 9) });
+        Menu.SelectedIndex = 0; Menu.SelectionChanged += (_, _) => Ui.Try(Run); period.Changed += () => Ui.Try(Run); account.Picked += () => Ui.Try(Run); partner.Picked += () => Ui.Try(Run);
+        var style = new Style(typeof(DataGridRow));
+        foreach (var s in new[] { RowStyle.Bold, RowStyle.Section })
+        {
+            var t = new DataTrigger { Binding = new Binding("Style"), Value = s };
+            t.Setters.Add(new Setter(FontWeightProperty, FontWeights.Bold)); t.Setters.Add(new Setter(BackgroundProperty, Ui.Brush("ReadOnly"))); style.Triggers.Add(t);
+        }
+        grid.RowStyle = style;
+        var bar = Ui.Row(Ui.Btn("In / Xem PDF", () => { var r = Need(); Ui.OpenPdf(FileName(r), f => PdfFiles.Save(r, books.Company, f)); }, "Primary"), Ui.Btn("Xuất Excel", () => { var r = Need(); Ui.SaveExcel(FileName(r), f => ExcelFiles.Save(r, books.Company, f)); }));
+        bar.Margin = new(0, 0, 0, 14);
+        var g = new Grid(); g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new());
+        var right = Ui.Layout(Ui.Stack(title, sub), grid, note); right.Margin = new(18, 0, 0, 0); Grid.SetColumn(right, 1); g.Children.Add(Menu); g.Children.Add(right);
+        Menu.VerticalAlignment = VerticalAlignment.Top;
+        Content = Ui.Layout(Ui.Stack(Ui.Title("Báo cáo"), bar, period), g);
+    }
+
+    Report Need() => Current ?? throw new UserError("Vui lòng chọn đủ thông tin để xem báo cáo trước.");
+    string FileName(Report r) => $"{Names[Menu.SelectedIndex]} {period.From:yyyyMMdd}-{period.To:yyyyMMdd}";
+
+    public override void Reload()
+    {
+        account.SetItems(Pick.Accounts(books.Accounts())); partner.SetItems(Pick.Partners(books.Partners()));
+        account.Value ??= "111"; Run();
+    }
+
+    void Run()
+    {
+        int k = Menu.SelectedIndex; DateTime a = period.From, z = period.To;
+        accountField.Visibility = k == 10 ? Visibility.Visible : Visibility.Collapsed; partnerField.Visibility = k == 5 ? Visibility.Visible : Visibility.Collapsed;
+        Current = a > z ? throw new UserError("Ngày bắt đầu phải trước ngày kết thúc.") : k switch
+        {
+            0 => reports.ProfitAndLoss(a, z), 1 => reports.BalanceSheet(a, z), 2 => reports.TrialBalance(a, z), 3 => reports.Aging("S", z), 4 => reports.Aging("P", z),
+            5 => partner.Value is long id ? reports.PartnerStatement(id, a, z) : null, 6 => reports.VatList("S", a, z), 7 => reports.VatList("P", a, z), 8 => reports.VatSummary(a, z),
+            9 => reports.GeneralJournal(a, z), _ => account.Value is string acc ? reports.Ledger(acc, a, z) : null,
+        };
+        grid.Columns.Clear(); grid.ItemsSource = null; title.Text = Current?.Title ?? Names[k]; sub.Text = Current?.Subtitle ?? "Vui lòng chọn khách hàng hoặc nhà cung cấp ở trên."; note.Text = Current?.Note ?? "";
+        if (Current is not { } r) return;
+        for (int c = 0; c < r.Columns.Count; c++)
+        {
+            var (name, kind, w) = r.Columns[c];
+            var col = Ui.Column(name, new Binding($"Cells[{c}]"), kind == ColKind.Text && w > 3 ? -w : Math.Max(w * 46, kind == ColKind.Money ? 130 : 80), kind);
+            if (kind == ColKind.Text && w > 3) col.MinWidth = 220;
+            grid.Columns.Add(col);
+        }
+        grid.ItemsSource = r.Rows;
+    }
+}
