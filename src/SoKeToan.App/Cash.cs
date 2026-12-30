@@ -14,14 +14,15 @@ public class CashPage : PageBase
     public CashPage(Books books)
     {
         this.books = books;
-        list = Ui.List(Edit, ("Ngày", "Date", 110, ColKind.Date), ("Số", "Number", 105, ColKind.Text), ("Loại", "KindName", 65, ColKind.Center), ("Hình thức", "MoneyName", 105, ColKind.Text),
+        list = Ui.List(Edit, ("Ngày", "Date", 110, ColKind.Date), ("Số", "Number", 105, ColKind.Text), ("Hình thức", "MoneyName", 105, ColKind.Text),
             ("Đối tượng", "PartnerName", -1, ColKind.Text), ("Lý do", "Reason", -1.2, ColKind.Text), ("TK đối ứng", "ContraAccount", 100, ColKind.Center), ("Số tiền", "Amount", 145, ColKind.Money));
+        list.Columns.Insert(2, Ui.Badge("Loại", "KindName", 70));
         period.Children.Add(Ui.Field("Tìm theo tên, lý do", search)); period.Changed += Reload; search.TextChanged += (_, _) => Show();
         void New(string kind) { if (new CashWindow(books, kind).ShowDialog() == true) Reload(); }
         var bar = Ui.Row(Ui.Btn("Lập phiếu thu", () => New(CashVoucher.Receipt), "Primary"), Ui.Btn("Lập phiếu chi", () => New(CashVoucher.Payment), "Primary"),
             Ui.Btn("Mở / Sửa", Edit), Ui.Btn("In phiếu", () => Output.Voucher(books, Selected())), Ui.Btn("Xóa", Delete, "DangerButton"));
         bar.Margin = new(0, 0, 0, 14);
-        Content = Ui.Layout(Ui.Stack(Ui.Title("Thu chi tiền mặt và ngân hàng"), bar, period), list, sum);
+        Content = Ui.Page("Thu chi", bar, period, list, sum);
     }
 
     CashVoucher Selected() => list.SelectedItem as CashVoucher ?? throw new UserError("Vui lòng chọn một phiếu trong danh sách trước.");

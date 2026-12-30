@@ -38,7 +38,7 @@ public class PayrollPage : PageBase
             Ui.Btn("In phiếu lương", () => { Ready(); Ui.OpenPdf("Phieu luong " + p.Month, f => PdfFiles.SavePayslips(p, books.ParamsFor(p.Month), books.Company, f)); }),
             Ui.Btn("Xuất Excel", () => { Ready(); Ui.SaveExcel("Bang luong " + p.Month, f => ExcelFiles.Save(new Reports(books).PayrollTable(p), books.Company, f)); }));
         bar.Margin = new(0, 0, 0, 14);
-        Content = Ui.Layout(Ui.Stack(Ui.Title("Tiền lương"), bar, Ui.Row(Ui.Field("Tháng", month), Ui.Field("Năm", year), Ui.Field("Công chuẩn", days), state)), Lines,
+        Content = Ui.Page("Tiền lương", bar, Ui.Row(Ui.Field("Tháng", month), Ui.Field("Năm", year), Ui.Field("Công chuẩn", days), state), Lines,
             Ui.Stack(sum, Ui.Hint("Chỉ nhập các cột nền trắng: ngày công, thưởng, trừ khác. Bảo hiểm và thuế được tính tự động theo tham số trong Cài đặt. Trả lương bằng phiếu chi, tài khoản đối ứng 334.")));
     }
 

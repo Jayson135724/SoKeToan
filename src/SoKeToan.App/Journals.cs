@@ -18,7 +18,7 @@ public class JournalPage : PageBase
         var bar = Ui.Row(Ui.Btn("Thêm bút toán", () => Open(new Journal()), "Primary"), Ui.Btn("Mở / Sửa", Edit), Ui.Btn("Xóa", Delete, "DangerButton"),
             Ui.Btn("Số dư đầu kỳ", () => Open(books.OpeningBalance() ?? new Journal { Source = "OPEN", Date = new DateTime(DateTime.Today.Year, 1, 1).AddDays(-1), Description = "Số dư đầu kỳ" })), Ui.Btn("Kết chuyển cuối năm", CloseYear));
         bar.Margin = new(0, 0, 0, 14);
-        Content = Ui.Layout(Ui.Stack(Ui.Title("Nhật ký chung"), bar, period), list, Ui.Hint("Bút toán bán hàng, mua hàng, thu chi và lương được lập tự động. Muốn sửa, hãy mở chứng từ gốc."));
+        Content = Ui.Page("Nhật ký chung", bar, period, list, Ui.Hint("Bút toán bán hàng, mua hàng, thu chi và lương được lập tự động. Giá vốn được tính trong mục Kho hàng. Muốn sửa, hãy mở chứng từ gốc."));
     }
 
     Journal Selected() => list.SelectedItem as Journal ?? throw new UserError("Vui lòng chọn một bút toán trong danh sách trước.");

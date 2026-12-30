@@ -38,6 +38,11 @@ public class Product : GridRow
     public decimal BuyPrice { get; set; }
     public int VatRate { get; set; } = 10;
     public string RevenueAccount { get; set; } = "5111";
+    /// <summary>Quantities are followed per warehouse.</summary>
+    public bool Stocked { get; set; }
+    /// <summary>Other trading units, e.g. "Tấn=1000; Bao=50".</summary>
+    public string Conversions { get; set; } = "";
+    public string StockAccount { get; set; } = "156";
     public string Display => $"{Code} - {Name}";
 }
 
@@ -74,6 +79,12 @@ public class InvoiceLine : GridRow
     public int VatRate { get; set; } = 10;
     public long Amount { get; set; }
     public long VatAmount { get; set; }
+    public long? WarehouseId { get; set; }
+    /// <summary>Quantity in thousandths of the stock unit; 0 when the product is not stocked.</summary>
+    public long BaseQty { get; set; }
+    /// <summary>Screen only: quantity in the stock unit, and the unit factor in use.</summary>
+    public string BaseText { get; set; } = "";
+    public decimal Factor { get; set; } = 1;
     public string Account { get; set; } = "";
 }
 
@@ -109,7 +120,7 @@ public class Journal
     public string SourceName => Source switch
     {
         "SALE" => "Bán hàng", "PURCHASE" => "Mua hàng", "CASH" => "Thu chi",
-        "PAYROLL" => "Tiền lương", "CLOSE" => "Kết chuyển", "OPEN" => "Số dư đầu kỳ", _ => "Nhập tay",
+        "PAYROLL" => "Tiền lương", "COGS" => "Giá vốn", "CLOSE" => "Kết chuyển", "OPEN" => "Số dư đầu kỳ", _ => "Nhập tay",
     };
 }
 

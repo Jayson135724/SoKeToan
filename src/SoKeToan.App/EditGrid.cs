@@ -28,27 +28,30 @@ class NumberRule(bool whole) : ValidationRule
         Formula.TryEval(v as string, whole, out _) ? ValidationResult.ValidResult : new(false, "Không phải là số hoặc công thức hợp lệ. Bấm Esc để bỏ.");
 }
 
-class PickConverter(Func<List<Pick>> items) : IValueConverter
+/// <summary>Shows the chosen entry. Takes the value and its row, since rows on screen are reused for other items.</summary>
+class PickConverter(Func<object, List<Pick>> items) : IMultiValueConverter
 {
-    public object Convert(object v, Type t, object p, CultureInfo c) => items().FirstOrDefault(x => Equals(x.Value, v))?.Text ?? v?.ToString() ?? "";
-    public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
+    public object Convert(object[] v, Type t, object p, CultureInfo c) => v[0] == DependencyProperty.UnsetValue ? "" : items(v[1]).FirstOrDefault(x => Equals(x.Value, v[0]))?.Text ?? v[0] switch { null or 0L => "", var x => x.ToString()! };
+    public object[] ConvertBack(object v, Type[] t, object p, CultureInfo c) => throw new NotSupportedException();
 }
 
 /// <summary>Grid column whose editor is a searchable list.</summary>
 class PickColumn : DataGridBoundColumn
 {
-    public required Func<List<Pick>> Items { get; init; }
+    /// <summary>Choices for a row.</summary>
+    public required Func<object, List<Pick>> Items { get; init; }
+    public bool FreeText { get; init; }
     public required string Path { get; init; }
 
     protected override FrameworkElement GenerateElement(DataGridCell cell, object item)
     {
         var t = new TextBlock { Style = Ui.CellText(ColKind.Text) };
-        t.SetBinding(TextBlock.TextProperty, new Binding(Path) { Converter = new PickConverter(Items) });
+        t.SetBinding(TextBlock.TextProperty, new MultiBinding { Converter = new PickConverter(Items), Bindings = { new Binding(Path), new Binding() }, Mode = BindingMode.OneWay });
         return t;
     }
     protected override FrameworkElement GenerateEditingElement(DataGridCell cell, object item)
     {
-        var s = new SearchBox(Items()) { MinHeight = 0, BorderThickness = new(0) };
+        var s = new SearchBox(Items(item)) { FreeText = FreeText, MinHeight = 0, BorderThickness = new(0) };
         s.SetBinding(SearchBox.ValueProperty, new Binding(Path) { Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
         return s;
     }
@@ -67,7 +70,7 @@ class PickColumn : DataGridBoundColumn
 public class EditGrid<T> : DataGrid where T : GridRow, new()
 {
     enum Kind { Text, Money, Number, Pick, Check }
-    record Info(string Path, Kind Kind, Func<List<Pick>>? Items);
+    record Info(string Path, Kind Kind, Func<object, List<Pick>>? Items, bool FreeText = false);
     readonly Dictionary<DataGridColumn, Info> info = [];
     object? editStart;
 
@@ -82,6 +85,8 @@ public class EditGrid<T> : DataGrid where T : GridRow, new()
         SetResourceReference(StyleProperty, typeof(DataGrid));
         SelectionUnit = DataGridSelectionUnit.Cell; SelectionMode = DataGridSelectionMode.Extended;
         CanUserAddRows = canAdd; CanUserDeleteRows = false; CanUserSortColumns = false;
+        GridLinesVisibility = DataGridGridLinesVisibility.All; // cells look like a spreadsheet here
+        CellStyle = FocusCell(false);
         ClipboardCopyMode = DataGridClipboardCopyMode.ExcludeHeader;
         InitializingNewItem += (_, e) => NewRow?.Invoke((T)e.NewItem);
         // Remember the value at the start: a list choice reaches the row before the cell is finished.
@@ -110,13 +115,15 @@ public class EditGrid<T> : DataGrid where T : GridRow, new()
     EditGrid<T> Add(DataGridColumn c, Info i, bool readOnly)
     {
         c.IsReadOnly = readOnly;
-        if (readOnly) c.CellStyle = ReadOnlyCell();
+        if (readOnly) c.CellStyle = FocusCell(true);
         info[c] = i; Columns.Add(c); return this;
     }
-    static Style ReadOnlyCell()
+    static Style FocusCell(bool readOnly)
     {
         var s = new Style(typeof(DataGridCell), (Style)Application.Current.FindResource(typeof(DataGridCell)));
-        s.Setters.Add(new Setter(BackgroundProperty, Ui.Brush("ReadOnly"))); return s;
+        if (readOnly) { s.Setters.Add(new Setter(BackgroundProperty, Ui.Brush("ReadOnly"))); s.Setters.Add(new Setter(BorderBrushProperty, Ui.Brush("ReadOnly"))); }
+        var t = new Trigger { Property = IsKeyboardFocusWithinProperty, Value = true }; t.Setters.Add(new Setter(BorderBrushProperty, Ui.Brush("Accent"))); s.Triggers.Add(t);
+        return s;
     }
     static Style Editor(TextAlignment a)
     {
@@ -135,16 +142,20 @@ public class EditGrid<T> : DataGrid where T : GridRow, new()
     {
         var b = new Binding(path) { Converter = new NumberConverter(whole), Mode = readOnly ? BindingMode.OneWay : BindingMode.TwoWay };
         if (!readOnly) b.ValidationRules.Add(new NumberRule(whole));
-        var c = new DataGridTextColumn { Header = header, Binding = b, Width = Ui.Len(width), MinWidth = Ui.MinWidth(width), ElementStyle = Ui.CellText(ColKind.Money), EditingElementStyle = Editor(TextAlignment.Right) };
+        var c = new DataGridTextColumn { Header = header, Binding = b, Width = Ui.Len(width), MinWidth = Ui.MinWidth(width), HeaderStyle = Ui.HeaderFor(ColKind.Money), ElementStyle = Ui.CellText(ColKind.Money), EditingElementStyle = Editor(TextAlignment.Right) };
         return Add(c, new(path, whole ? Kind.Money : Kind.Number, null), readOnly);
     }
-    public EditGrid<T> Pick(string header, string path, double width, Func<List<Pick>> items) =>
-        Add(new PickColumn { Header = header, Path = path, Binding = new Binding(path), Items = items, Width = Ui.Len(width), MinWidth = Ui.MinWidth(width) }, new(path, Kind.Pick, items), false);
+    public EditGrid<T> Pick(string header, string path, double width, Func<List<Pick>> items) => Pick(header, path, width, _ => items());
+    /// <param name="items">Choices, which may depend on the row.</param>
+    public EditGrid<T> Pick(string header, string path, double width, Func<T, List<Pick>> items, bool freeText = false) =>
+        AddPick(header, path, width, x => x is T t ? items(t) : [], freeText);
+    EditGrid<T> AddPick(string header, string path, double width, Func<object, List<Pick>> items, bool freeText) =>
+        Add(new PickColumn { Header = header, Path = path, Binding = new Binding(path), Items = items, FreeText = freeText, HeaderStyle = Ui.HeaderFor(ColKind.Text), Width = Ui.Len(width), MinWidth = Ui.MinWidth(width) }, new(path, Kind.Pick, items, freeText), false);
     public EditGrid<T> Check(string header, string path, double width)
     {
-        var s = new Style(typeof(CheckBox)); s.Setters.Add(new Setter(HorizontalAlignmentProperty, HorizontalAlignment.Center)); s.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
+        var s = new Style(typeof(CheckBox), (Style)Application.Current.FindResource(typeof(CheckBox))); s.Setters.Add(new Setter(HorizontalAlignmentProperty, HorizontalAlignment.Center)); s.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
         var show = new Style(typeof(CheckBox), s); show.Setters.Add(new Setter(IsHitTestVisibleProperty, false));
-        return Add(new DataGridCheckBoxColumn { Header = header, Binding = new Binding(path), Width = width, MinWidth = width, ElementStyle = show, EditingElementStyle = s }, new(path, Kind.Check, null), false);
+        return Add(new DataGridCheckBoxColumn { Header = header, Binding = new Binding(path), Width = width, MinWidth = width, HeaderStyle = Ui.HeaderFor(ColKind.Center), ElementStyle = show, EditingElementStyle = s }, new(path, Kind.Check, null), false);
     }
 
     // ---------- Keyboard and mouse ----------
@@ -205,11 +216,13 @@ public class EditGrid<T> : DataGrid where T : GridRow, new()
     }
     public void MustFinish() { if (!Finish()) throw new UserError("Có ô chưa nhập đúng (viền đỏ). Vui lòng sửa lại hoặc bấm Esc để bỏ."); }
 
+    public void Show(string header, bool visible) => Columns.First(c => (string)c.Header == header).Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
     public void AddRow()
     {
         MustFinish();
         var r = new T(); NewRow?.Invoke(r); Rows.Add(r);
-        ScrollIntoView(r); CurrentCell = new(r, Columns.First(c => !c.IsReadOnly)); Focus(); Edited?.Invoke();
+        ScrollIntoView(r); CurrentCell = new(r, Columns.First(c => !c.IsReadOnly && c.Visibility == Visibility.Visible)); Focus(); Edited?.Invoke();
     }
 
     public void DeleteCurrentRow()
@@ -230,16 +243,18 @@ public class EditGrid<T> : DataGrid where T : GridRow, new()
         if (row < 0) row = Rows.Count;
         // Read everything first so a bad value cannot leave a half-pasted table.
         var set = new List<(int row, string path, object? value)>();
+        var cols = Columns.Skip(col).Where(c => c.Visibility == Visibility.Visible).ToList();
         for (int y = 0; y < lines.Count; y++)
-            for (int x = 0; x < lines[y].Length && col + x < Columns.Count; x++)
+            for (int x = 0; x < lines[y].Length && x < cols.Count; x++)
             {
-                var c = Columns[col + x]; if (c.IsReadOnly) continue;
+                var c = cols[x]; if (c.IsReadOnly) continue;
                 var i = info[c]; var s = lines[y][x].Trim(); var type = typeof(T).GetProperty(i.Path)!.PropertyType;
                 object? v = i.Kind switch
                 {
                     Kind.Money or Kind.Number => NumberConverter.Parse(s, type, i.Kind == Kind.Money),
                     Kind.Check => s.ToLowerInvariant() is "x" or "1" or "true" or "có",
-                    Kind.Pick => FindPick(i.Items!(), s, type),
+                    Kind.Pick when i.FreeText => s,
+                    Kind.Pick => FindPick(i.Items!(row + y < Rows.Count ? Rows[row + y] : new T()), s, type),
                     _ => s,
                 };
                 if (v == DependencyProperty.UnsetValue) throw new UserError($"Không dán được: dòng {y + 1}, cột \"{c.Header}\" có giá trị \"{s}\" không hợp lệ.");

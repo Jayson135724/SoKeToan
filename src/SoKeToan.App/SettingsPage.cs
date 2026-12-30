@@ -70,9 +70,9 @@ public class SettingsPage : PageBase
             Head("Khóa sổ"), Ui.Hint("Sau khi nộp báo cáo, khóa sổ để không sửa nhầm chứng từ cũ. Chứng từ đến hết ngày khóa sẽ không sửa, xóa hay thêm được."),
             Ui.Row(Ui.Field("Khóa sổ đến hết ngày", lockDate)), Ui.Row(Ui.Btn("Khóa sổ", LockBooks, "Primary"), Ui.Btn("Mở khóa", Unlock)),
             Head("Dùng thử"), Ui.Hint("Mở một cửa sổ riêng với công ty mẫu để tập làm quen. Không ảnh hưởng đến dữ liệu thật."), Ui.Row(Ui.Btn("Mở dữ liệu mẫu", Demo.Start)));
-        void Tab(string h, UIElement c, bool scroll = true) => tabs.Items.Add(new TabItem { Header = h, Content = scroll ? new ScrollViewer { Content = new Border { Padding = new(14), Child = c }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } : new Border { Padding = new(14, 0, 14, 8), Child = c } });
+        void Tab(string h, UIElement c, bool scroll = true) => tabs.Items.Add(new TabItem { Header = h, Content = scroll ? new ScrollViewer { Content = new Border { Padding = new(2, 16, 14, 8), Child = c }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false } : new Border { Child = c } });
         Tab("Thông tin đơn vị", company); Tab("Sao lưu, khóa sổ", data); Tab("Tham số lương, thuế", pay); Tab("Hệ thống tài khoản", accounts, false);
-        Content = Ui.Layout(Ui.Title("Cài đặt"), tabs);
+        Content = Ui.Page("Cài đặt", new WrapPanel(), null, tabs);
     }
 
     static TextBlock Head(string t) => new() { Text = t, FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new(0, 14, 0, 2) };

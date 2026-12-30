@@ -17,10 +17,9 @@ public class AppWindow : Window
 {
     public AppWindow(string title, double width, double height)
     {
-        Title = title; FontFamily = new("Segoe UI"); FontSize = 15;
+        Title = title; FontFamily = new("Segoe UI Variable Text, Segoe UI"); FontSize = 15;
         Background = Ui.Brush("Page"); Foreground = Ui.Brush("Ink");
         UseLayoutRounding = true;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Width = Math.Min(width * Ui.Scale, SystemParameters.WorkArea.Width);
         Height = Math.Min(height * Ui.Scale, SystemParameters.WorkArea.Height);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -52,13 +51,46 @@ public static class Ui
 
     public static Button Btn(string text, Action click, string? style = null)
     {
-        var b = new Button { Content = text };
+        var b = new Button { Content = WithIcon(Icon(text), text) };
+        System.Windows.Automation.AutomationProperties.SetName(b, text);
         if (style != null) b.Style = (Style)Application.Current.FindResource(style);
         b.Click += (_, _) => Try(click);
         return b;
     }
 
-    public static TextBlock Title(string t) => new() { Text = t, FontSize = 23, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 14) };
+    // Icons support the label, they never replace it.
+    static readonly (string start, string glyph)[] IconFor =
+    [
+        ("Lập ", "\uE710"), ("Nhập hóa đơn", "\uE710"), ("Thêm", "\uE710"), ("Mở / Sửa", "\uE70F"), ("Xóa", "\uE74D"), ("In ", "\uE749"), ("Lưu và in", "\uE749"), ("Lưu", "\uE74E"), ("Thu tiền", "\uE8C7"), ("Trả tiền", "\uE8C7"),
+        ("Xuất Excel", "\uE896"), ("Nhập từ Excel", "\uE898"), ("Ghi sổ", "\uE73E"), ("Cập nhật từ", "\uE72C"), ("Chuyển kho", "\uE8AB"), ("Kiểm kê", "\uE9D5"), ("Tính giá vốn", "\uE8EF"), ("Tồn đầu kỳ", "\uE7B8"), ("Khóa sổ", "\uE72E"),
+        ("Mở khóa", "\uE785"), ("Sao lưu", "\uE78C"), ("Khôi phục", "\uE777"), ("Hướng dẫn", "\uE897"), ("Mở thư mục", "\uE838"),
+    ];
+    static string? Icon(string text) => IconFor.FirstOrDefault(i => text.StartsWith(i.start)).glyph;
+
+    public static UIElement WithIcon(string? glyph, string text, double gap = 8)
+    {
+        var t = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center };
+        if (glyph == null) return t;
+        var p = new StackPanel { Orientation = Orientation.Horizontal };
+        p.Children.Add(Glyph(glyph, 16, gap)); p.Children.Add(t);
+        return p;
+    }
+    public static TextBlock Glyph(string glyph, double size, double gap = 0) => new()
+    { Text = glyph, FontFamily = (FontFamily)Application.Current.FindResource("Icons"), FontSize = size, FontWeight = FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 1, gap, 0) };
+
+    public static TextBlock Title(string t) => new() { Text = t, FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
+
+    /// <summary>Common page frame: title and actions on top, filters and content in one white card.</summary>
+    public static Grid Page(string title, Panel actions, UIElement? filters, UIElement body, UIElement? footer = null)
+    {
+        var head = new DockPanel { Margin = new(0, 0, 0, 14), LastChildFill = false };
+        var t = Title(title); DockPanel.SetDock(t, Dock.Left);
+        // Buttons wrap below each other on small screens instead of being cut off.
+        actions.HorizontalAlignment = HorizontalAlignment.Right; actions.Margin = new(0); foreach (FrameworkElement b in actions.Children) b.Margin = new(8, 3, 0, 3);
+        var g = new Grid { Margin = new(0, 0, 0, 14) }; g.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); g.ColumnDefinitions.Add(new());
+        Grid.SetColumn(actions, 1); g.Children.Add(t); g.Children.Add(actions);
+        return Layout(g, Card(Layout(filters ?? new Grid(), body, footer)));
+    }
     public static TextBlock Label(string t) => new() { Text = t, Margin = new(0, 0, 0, 4), Foreground = Brush("Muted") };
     public static TextBlock Hint(string t) => new() { Text = t, Foreground = Brush("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new(0, 6, 0, 6) };
 
@@ -82,7 +114,7 @@ public static class Ui
     }
 
     public static Border Card(UIElement child) => new()
-    { Background = Brushes.White, BorderBrush = Brush("Line"), BorderThickness = new(1), CornerRadius = new(5), Padding = new(16, 13, 16, 13), Child = child };
+    { Background = Brushes.White, BorderBrush = Brush("Line"), BorderThickness = new(1), CornerRadius = new(12), Padding = new(18, 16, 18, 14), Child = child };
 
     /// <summary>Header and footer keep their size, the middle part fills the rest.</summary>
     public static Grid Layout(UIElement top, UIElement middle, UIElement? bottom = null)
@@ -111,7 +143,57 @@ public static class Ui
     {
         b.ConverterCulture = CultureInfo.CurrentCulture; // otherwise WPF formats numbers the English way
         if (kind == ColKind.Money) b.StringFormat = "#,##0"; else if (kind == ColKind.Number) b.StringFormat = "#,##0.###"; else if (kind == ColKind.Date) b.StringFormat = "dd/MM/yyyy";
-        return new DataGridTextColumn { Header = header, Binding = b, Width = Len(width), MinWidth = MinWidth(width), ElementStyle = CellText(kind) };
+        return new DataGridTextColumn { Header = header, Binding = b, Width = Len(width), MinWidth = MinWidth(width), ElementStyle = CellText(kind), HeaderStyle = HeaderFor(kind) };
+    }
+
+    public static Style HeaderFor(ColKind kind)
+    {
+        var s = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader), (Style)Application.Current.FindResource(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader)));
+        s.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, kind switch { ColKind.Money or ColKind.Number => HorizontalAlignment.Right, ColKind.Center or ColKind.Date => HorizontalAlignment.Center, _ => HorizontalAlignment.Left }));
+        return s;
+    }
+
+    /// <summary>Status shown as a coloured label. The words carry the meaning, the colour only helps scanning.</summary>
+    public static DataGridTemplateColumn Badge(string header, string path, double width)
+    {
+        var text = new FrameworkElementFactory(typeof(TextBlock)); text.SetBinding(TextBlock.TextProperty, new Binding(path)); text.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold); text.SetValue(TextBlock.FontSizeProperty, 13.5);
+        var pill = new FrameworkElementFactory(typeof(Border)); pill.SetValue(Border.CornerRadiusProperty, new CornerRadius(6)); pill.SetValue(Border.PaddingProperty, new Thickness(8, 3, 8, 4)); pill.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left); pill.SetValue(FrameworkElement.MarginProperty, new Thickness(6, 0, 0, 0));
+        var tone = new StatusTone(); pill.SetBinding(Border.BackgroundProperty, new Binding(path) { Converter = tone, ConverterParameter = "Soft" }); text.SetBinding(TextBlock.ForegroundProperty, new Binding(path) { Converter = tone });
+        pill.AppendChild(text);
+        return new DataGridTemplateColumn { Header = header, Width = width, MinWidth = width, SortMemberPath = path, HeaderStyle = HeaderFor(ColKind.Text), CellTemplate = new DataTemplate { VisualTree = pill } };
+    }
+    class StatusTone : IValueConverter
+    {
+        public object Convert(object v, Type t, object p, CultureInfo c)
+        {
+            var s = v as string ?? ""; bool soft = p != null;
+            string k = s.StartsWith("Đã") || s is "Thu" ? "Accent" : s.StartsWith("Quá hạn") ? "Danger" : s is "Trả một phần" || s.StartsWith("Còn") || s.StartsWith("Đến hạn") ? "Warn" : "";
+            return k == "" ? Brush(soft ? "Page" : "Muted") : Brush(soft ? k + "Soft" : k);
+        }
+        public object ConvertBack(object v, Type t, object p, CultureInfo c) => throw new NotSupportedException();
+    }
+
+    /// <summary>Shows a report in a table. Section and total rows stand out.</summary>
+    public static void Fill(DataGrid grid, Report? r)
+    {
+        grid.Columns.Clear(); grid.ItemsSource = null;
+        if (r == null) return;
+        if (grid.RowStyle == null)
+        {
+            var style = new Style(typeof(DataGridRow));
+            foreach (var s in new[] { RowStyle.Bold, RowStyle.Section })
+            {
+                var t = new DataTrigger { Binding = new Binding("Style"), Value = s };
+                t.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.SemiBold)); t.Setters.Add(new Setter(Control.BackgroundProperty, Brush("ReadOnly"))); style.Triggers.Add(t);
+            }
+            grid.RowStyle = style;
+        }
+        for (int c = 0; c < r.Columns.Count; c++)
+        {
+            var (name, kind, w) = r.Columns[c]; bool wide = kind == ColKind.Text && w > 3;
+            grid.Columns.Add(Column(name, new Binding($"Cells[{c}]"), wide ? -w : Math.Max(w * 46, kind == ColKind.Money ? 125 : kind == ColKind.Number ? 100 : 80), kind));
+        }
+        grid.ItemsSource = r.Rows;
     }
 
     /// <summary>Fixed columns never shrink: a cut-off amount is worse than a scroll bar.</summary>
@@ -227,6 +309,9 @@ public record Pick(object? Value, string Text)
 /// <summary>Drop-down list you can type into: it narrows to entries containing the typed words.</summary>
 public class SearchBox : ComboBox
 {
+    /// <summary>Also accepts words that are not in the list, e.g. a one-off unit.</summary>
+    public bool FreeText { get; init; }
+
     public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(nameof(Value), typeof(object), typeof(SearchBox),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, (d, _) => ((SearchBox)d).ShowValue()));
     public object? Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
@@ -260,7 +345,7 @@ public class SearchBox : ComboBox
         busy = true;
         ItemsSource = items;
         SelectedItem = items.FirstOrDefault(p => Equals(p.Value, Value));
-        Text = (SelectedItem as Pick)?.Text ?? "";
+        Text = (SelectedItem as Pick)?.Text ?? (FreeText ? Value as string ?? "" : "");
         busy = false;
     }
 
@@ -294,7 +379,12 @@ public class SearchBox : ComboBox
     public void Settle()
     {
         var typed = box?.Text ?? "";
-        if (typed != (items.FirstOrDefault(p => Equals(p.Value, Value))?.Text ?? ""))
+        if (FreeText)
+        {
+            var hit = items.FirstOrDefault(p => Ui.NoAccent(p.Text) == Ui.NoAccent(typed.Trim()))?.Value ?? typed.Trim();
+            if (!Equals(Value ?? "", hit)) { Value = hit; Picked?.Invoke(); }
+        }
+        else if (typed != (items.FirstOrDefault(p => Equals(p.Value, Value))?.Text ?? ""))
         {
             if (typed.Trim() == "") { if (Value != null) { Value = null; Picked?.Invoke(); } }
             else if ((SelectedItem as Pick ?? Items.OfType<Pick>().FirstOrDefault()) is { } best && Ui.Match(best.Text, typed)) Commit(best);

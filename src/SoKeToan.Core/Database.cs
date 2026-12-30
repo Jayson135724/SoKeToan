@@ -8,7 +8,7 @@ namespace SoKeToan.Core;
 /// <summary>Owns the SQLite file: schema, first-run data, backup and restore.</summary>
 public sealed class Database : IDisposable
 {
-    const int Version = 1;
+    const int Version = 2;
     public SqliteConnection Conn { get; }
     public string Path { get; }
 
@@ -69,7 +69,15 @@ public sealed class Database : IDisposable
                 var p = line.Split('|');
                 Conn.Execute("INSERT INTO account(code,name) VALUES(@c,@n)", new { c = p[0], n = p[1] }, tx);
             }
-            Conn.Execute($"PRAGMA user_version = {Version}", transaction: tx);
+            Conn.Execute("PRAGMA user_version = 1", transaction: tx);
+            tx.Commit();
+        }
+        if (v < 2)
+        {
+            // Real books: keep a copy from before the change of format.
+            if (v == 1) BackupTo(Path + ".truoc-nang-cap-v2.skt");
+            using var tx = Conn.BeginTransaction();
+            Conn.Execute(StockSchema + "PRAGMA user_version = 2;", transaction: tx);
             tx.Commit();
         }
     }
@@ -104,6 +112,37 @@ public sealed class Database : IDisposable
     }
 
     public void Dispose() => Conn.Dispose();
+
+    const string StockSchema = """
+        CREATE TABLE warehouse(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,
+            address TEXT NOT NULL DEFAULT '', keeper TEXT NOT NULL DEFAULT '');
+        ALTER TABLE product ADD COLUMN stocked INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE product ADD COLUMN conversions TEXT NOT NULL DEFAULT '';
+        ALTER TABLE product ADD COLUMN stock_account TEXT NOT NULL DEFAULT '156';
+        ALTER TABLE invoice_line ADD COLUMN warehouse_id INTEGER REFERENCES warehouse(id);
+        ALTER TABLE invoice_line ADD COLUMN base_qty INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE stock_doc(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('CK','KK','TD')), number TEXT NOT NULL UNIQUE, date TEXT NOT NULL,
+            warehouse_id INTEGER NOT NULL REFERENCES warehouse(id), to_warehouse_id INTEGER REFERENCES warehouse(id),
+            account TEXT NOT NULL REFERENCES account(code), note TEXT NOT NULL DEFAULT '', CHECK((kind='CK') = (to_warehouse_id IS NOT NULL)));
+        CREATE TABLE stock_line(id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL REFERENCES stock_doc(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES product(id),
+            unit TEXT NOT NULL, qty TEXT NOT NULL, received TEXT NOT NULL DEFAULT '0', value INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+            base_qty INTEGER NOT NULL, base_received INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX ix_sl_doc ON stock_line(doc_id);
+        CREATE INDEX ix_sl_product ON stock_line(product_id);
+        CREATE INDEX ix_il_product ON invoice_line(product_id);
+        -- Every quantity change in one place. Kinds: IN brings its own cost, SALE and ADJ leave at average cost.
+        CREATE VIEW stock_move AS
+            SELECT 'I' source, i.id doc_id, i.number, i.date, CASE i.kind WHEN 'P' THEN 'IN' ELSE 'SALE' END kind, l.product_id, l.warehouse_id,
+                CASE i.kind WHEN 'P' THEN l.base_qty ELSE -l.base_qty END qty,
+                CASE i.kind WHEN 'P' THEN l.amount + CASE WHEN i.vat_deductible THEN 0 ELSE l.vat_amount END ELSE 0 END value, NULL account
+            FROM invoice_line l JOIN invoice i ON i.id=l.invoice_id WHERE l.warehouse_id IS NOT NULL
+            UNION ALL SELECT 'S', d.id, d.number, d.date, CASE d.kind WHEN 'TD' THEN 'IN' ELSE 'ADJ' END, l.product_id, d.warehouse_id,
+                CASE d.kind WHEN 'CK' THEN -l.base_qty ELSE l.base_qty END, l.value, d.account
+            FROM stock_line l JOIN stock_doc d ON d.id=l.doc_id
+            UNION ALL SELECT 'S', d.id, d.number, d.date, 'ADJ', l.product_id, d.to_warehouse_id, l.base_received, 0, d.account
+            FROM stock_line l JOIN stock_doc d ON d.id=l.doc_id WHERE d.kind='CK';
+
+        """;
 
     const string Schema = """
         CREATE TABLE setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);

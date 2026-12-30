@@ -136,10 +136,19 @@ public class Books(Database db)
         {
             if (p.SalePrice < 0 || p.BuyPrice < 0) throw new UserError($"Đơn giá của \"{p.Name}\" không được âm.");
             Posting(p.RevenueAccount, "tài khoản doanh thu của " + p.Name);
+            Units.Parse(p);
+            if (p.Stocked && p.Unit.Trim() == "") throw new UserError($"\"{p.Name}\" theo dõi kho nên cần có đơn vị tính (ví dụ kg).");
+            Posting(p.StockAccount, "tài khoản kho của " + p.Name);
+            if (p.StockAccount[..2] != "15") throw new UserError($"Tài khoản kho của \"{p.Name}\" phải thuộc nhóm 15 (ví dụ 156).");
         }
+        // Quantities on file were converted with the old settings, so these may not change once used.
+        foreach (var old in Products())
+            if (all.FirstOrDefault(p => p.Id == old.Id) is { } now && (now.Stocked != old.Stocked || now.StockAccount != old.StockAccount || !Units.Same(now.Unit, old.Unit))
+                && C.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM stock_move WHERE product_id=@Id)", old))
+                throw new UserError($"\"{old.Name}\" đã có phát sinh kho nên không thể đổi đơn vị tính, tài khoản kho hoặc bỏ theo dõi kho.");
         SaveList("product", all, p => p.Id, (p, id) => p.Id = id, p => p.Name,
-            "code=@Code,name=@Name,unit=@Unit,sale_price=@SalePrice,buy_price=@BuyPrice,vat_rate=@VatRate,revenue_account=@RevenueAccount",
-            "INSERT INTO product(code,name,unit,sale_price,buy_price,vat_rate,revenue_account) VALUES(@Code,@Name,@Unit,@SalePrice,@BuyPrice,@VatRate,@RevenueAccount)");
+            "code=@Code,name=@Name,unit=@Unit,sale_price=@SalePrice,buy_price=@BuyPrice,vat_rate=@VatRate,revenue_account=@RevenueAccount,stocked=@Stocked,conversions=@Conversions,stock_account=@StockAccount",
+            "INSERT INTO product(code,name,unit,sale_price,buy_price,vat_rate,revenue_account,stocked,conversions,stock_account) VALUES(@Code,@Name,@Unit,@SalePrice,@BuyPrice,@VatRate,@RevenueAccount,@Stocked,@Conversions,@StockAccount)");
     }
 
     public List<Employee> Employees() => C.Query<Employee>("SELECT * FROM employee ORDER BY code").AsList();
@@ -158,7 +167,7 @@ public class Books(Database db)
             "INSERT INTO employee(code,name,position,tax_code,bank_account,base_salary,insured_salary,taxable_allowance,exempt_allowance,dependents,tax_mode,cost_account,active) VALUES(@Code,@Name,@Position,@TaxCode,@BankAccount,@BaseSalary,@InsuredSalary,@TaxableAllowance,@ExemptAllowance,@Dependents,@TaxMode,@CostAccount,@Active)");
     }
 
-    static void Check<T>(List<T> all, Func<T, string> code, Func<T, string> name, string what)
+    internal static void Check<T>(List<T> all, Func<T, string> code, Func<T, string> name, string what)
     {
         if (all.Any(x => string.IsNullOrWhiteSpace(code(x)) || string.IsNullOrWhiteSpace(name(x))))
             throw new UserError($"Mỗi {what} phải có đủ mã và tên.");
@@ -166,7 +175,7 @@ public class Books(Database db)
             throw new UserError($"Mã {what} \"{code(dup.First())}\" bị trùng.");
     }
 
-    void SaveList<T>(string table, List<T> all, Func<T, long> id, Action<T, long> setId, Func<T, string> name, string update, string insert)
+    internal void SaveList<T>(string table, List<T> all, Func<T, long> id, Action<T, long> setId, Func<T, string> name, string update, string insert)
     {
         var added = new List<(T, long)>();
         InTx(tx =>
@@ -241,13 +250,21 @@ public class Books(Database db)
         if (i.PartnerId == 0) throw new UserError(sale ? "Vui lòng chọn khách hàng." : "Vui lòng chọn nhà cung cấp.");
         if (i.Lines.Count == 0) throw new UserError("Hóa đơn cần ít nhất một dòng hàng hóa, dịch vụ.");
         if (i.DueDate < i.Date) throw new UserError("Hạn thanh toán không được trước ngày hóa đơn.");
-        int n = 0;
+        int n = 0; var products = Products().ToDictionary(p => p.Id);
         foreach (var l in i.Lines)
         {
             n++;
             if (string.IsNullOrWhiteSpace(l.Description)) throw new UserError($"Dòng {n}: chưa nhập tên hàng hóa, dịch vụ.");
             if (l.VatRate is not (-1 or 0 or 5 or 8 or 10)) throw new UserError($"Dòng {n}: thuế suất {l.VatRate}% không hợp lệ.");
             if (l.VatRate <= 0 && l.VatAmount != 0) throw new UserError($"Dòng {n}: thuế suất 0% hoặc không chịu thuế thì tiền thuế phải bằng 0.");
+            if (l.ProductId is { } pid && products.TryGetValue(pid, out var p) && p.Stocked)
+            {
+                if (l.WarehouseId == null) throw new UserError($"Dòng {n}: chọn kho cho {p.Name}.");
+                l.BaseQty = Units.ToStock(p, l.Unit, l.Qty);
+                if (l.BaseQty == 0) throw new UserError($"Dòng {n}: chưa nhập số lượng.");
+                if (!sale) l.Account = p.StockAccount; // stock value and ledger must move together
+            }
+            else (l.WarehouseId, l.BaseQty) = (null, 0);
             Posting(l.Account, $"dòng {n}");
         }
         i.Subtotal = i.Lines.Sum(l => l.Amount);
@@ -301,9 +318,9 @@ public class Books(Database db)
                     """, row, tx);
             foreach (var l in i.Lines)
                 C.Execute("""
-                    INSERT INTO invoice_line(invoice_id,product_id,description,unit,qty,price,vat_rate,amount,vat_amount,account)
-                    VALUES(@id,@ProductId,@Description,@Unit,@Qty,@Price,@VatRate,@Amount,@VatAmount,@Account)
-                    """, new { id, l.ProductId, l.Description, l.Unit, l.Qty, l.Price, l.VatRate, l.Amount, l.VatAmount, l.Account }, tx);
+                    INSERT INTO invoice_line(invoice_id,product_id,description,unit,qty,price,vat_rate,amount,vat_amount,account,warehouse_id,base_qty)
+                    VALUES(@id,@ProductId,@Description,@Unit,@Qty,@Price,@VatRate,@Amount,@VatAmount,@Account,@WarehouseId,@BaseQty)
+                    """, new { id, l.ProductId, l.Description, l.Unit, l.Qty, l.Price, l.VatRate, l.Amount, l.VatAmount, l.Account, l.WarehouseId, l.BaseQty }, tx);
             return (id, jid, j.Number);
         });
     }
@@ -419,13 +436,13 @@ public class Books(Database db)
     public void DeleteJournal(long id) => InTx(tx =>
     {
         var j = C.QuerySingle<Journal>("SELECT * FROM journal WHERE id=@id", new { id }, tx);
-        if (j.Source is not ("MANUAL" or "OPEN" or "CLOSE")) throw new UserError("Bút toán này sinh từ chứng từ khác. Vui lòng xóa chứng từ gốc.");
+        if (j.Source is not ("MANUAL" or "OPEN" or "CLOSE" or "COGS")) throw new UserError("Bút toán này sinh từ chứng từ khác. Vui lòng xóa chứng từ gốc.");
         CheckOpen(j.Date, tx);
         C.Execute("DELETE FROM journal WHERE id=@id", new { id }, tx);
         return 0;
     });
 
-    long WriteJournal(Journal j, IDbTransaction tx)
+    internal long WriteJournal(Journal j, IDbTransaction tx)
     {
         if (j.Lines.Count < 2) throw new UserError("Bút toán cần ít nhất hai dòng.");
         int n = 0;
@@ -454,7 +471,7 @@ public class Books(Database db)
 
     public static bool NeedsPartner(string account) => account.StartsWith("131") || account.StartsWith("331");
 
-    void Posting(string code, string where, IDbTransaction? tx = null)
+    internal void Posting(string code, string where, IDbTransaction? tx = null)
     {
         if (string.IsNullOrWhiteSpace(code)) throw new UserError($"Chưa chọn tài khoản ({where}).");
         if (!C.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM account WHERE code=@code)", new { code }, tx))
@@ -657,7 +674,7 @@ public class Books(Database db)
 
     // ---------- Shared ----------
 
-    void CheckOpen(DateTime date, IDbTransaction tx)
+    internal void CheckOpen(DateTime date, IDbTransaction tx)
     {
         if (date.Year is < 2000 or > 2100) throw new UserError("Ngày chứng từ không hợp lệ.");
         var v = C.ExecuteScalar<string>("SELECT value FROM setting WHERE key='LockDate'", transaction: tx);
@@ -665,7 +682,7 @@ public class Books(Database db)
             throw new UserError($"Sổ đã khóa đến ngày {locked:dd/MM/yyyy}. Muốn sửa, hãy mở khóa trong Cài đặt.");
     }
 
-    T InTx<T>(Func<IDbTransaction, T> work)
+    internal T InTx<T>(Func<IDbTransaction, T> work)
     {
         using var tx = Db.Conn.BeginTransaction();
         var r = work(tx);
@@ -679,7 +696,7 @@ public record JournalTemplate(string Name, string Description, string[] Debit, s
     /// <summary>Common month-end entries, offered as ready-made accounts.</summary>
     public static readonly JournalTemplate[] All =
     [
-        new("Giá vốn hàng bán", "Giá vốn hàng bán trong kỳ", ["632"], ["156"]),
+        new("Giá vốn (hàng không theo dõi kho)", "Giá vốn hàng bán trong kỳ", ["632"], ["156"]),
         new("Khấu hao tài sản cố định", "Trích khấu hao tài sản cố định", ["6422"], ["2141"]),
         new("Phân bổ chi phí trả trước", "Phân bổ chi phí trả trước", ["6422"], ["242"]),
         new("Khấu trừ thuế GTGT", "Khấu trừ thuế GTGT đầu vào với đầu ra", ["33311"], ["1331"]),

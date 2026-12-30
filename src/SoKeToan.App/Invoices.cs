@@ -16,13 +16,14 @@ public class InvoicesPage : PageBase
     {
         this.books = books; this.kind = kind; bool sale = kind == Invoice.Sale;
         list = Ui.List(Edit, ("Ngày", "Date", 105, ColKind.Date), ("Số", "Number", 95, ColKind.Text), ("Số HĐ điện tử", "EInvoiceNo", 120, ColKind.Text), (sale ? "Khách hàng" : "Nhà cung cấp", "PartnerName", -1, ColKind.Text),
-            ("Tổng tiền", "Total", 125, ColKind.Money), ("Còn nợ", "Outstanding", 125, ColKind.Money), ("Hạn thanh toán", "DueDate", 120, ColKind.Date), ("Tình trạng", "Status", 135, ColKind.Text));
+            ("Tổng tiền", "Total", 125, ColKind.Money), ("Còn nợ", "Outstanding", 125, ColKind.Money), ("Hạn thanh toán", "DueDate", 120, ColKind.Date));
+        list.Columns.Add(Ui.Badge("Tình trạng", "Status", 145));
         period.Children.Add(Ui.Field("Tìm theo tên, số hóa đơn", search));
         period.Changed += Reload; search.TextChanged += (_, _) => Show();
         var bar = Ui.Row(Ui.Btn(sale ? "Lập hóa đơn mới" : "Nhập hóa đơn mới", () => { if (new InvoiceWindow(books, kind).ShowDialog() == true) Reload(); }, "Primary"),
             Ui.Btn("Mở / Sửa", Edit), Ui.Btn(sale ? "Thu tiền" : "Trả tiền", Pay), Ui.Btn("In phiếu", () => Output.Invoice(books, Selected().Id)), Ui.Btn("Xóa", Delete, "DangerButton"));
         bar.Margin = new(0, 0, 0, 14);
-        Content = Ui.Layout(Ui.Stack(Ui.Title(sale ? "Bán hàng" : "Mua hàng và chi phí"), bar, period), list, sum);
+        Content = Ui.Page(sale ? "Bán hàng" : "Mua hàng và chi phí", bar, period, list, sum);
     }
 
     Invoice Selected() => list.SelectedItem as Invoice ?? throw new UserError("Vui lòng chọn một hóa đơn trong danh sách trước.");
@@ -59,30 +60,33 @@ public class InvoiceWindow : AppWindow
     readonly TextBox eno = new() { Width = 160 }, note = new() { Width = 420 };
     readonly CheckBox deduct = new() { Content = "Thuế GTGT được khấu trừ", Margin = new(0, 24, 0, 0) };
     readonly TextBlock totals = new() { TextAlignment = TextAlignment.Right, FontSize = 16, LineHeight = 25 };
-    List<Partner> partners = []; readonly List<Product> products; readonly List<Pick> productPicks, accounts;
+    List<Partner> partners = []; readonly List<Product> products; readonly List<Pick> productPicks, accounts, warehouses; readonly Dictionary<long, Product> byId;
     string saved = "";
     public EditGrid<InvoiceLine> Lines { get; }
     public SearchBox PartnerBox => partner;
 
-    public InvoiceWindow(Books books, string kind, long id = 0) : base("", 1240, 760)
+    public InvoiceWindow(Books books, string kind, long id = 0) : base("", 1400, 800)
     {
         this.books = books; sale = kind == Invoice.Sale;
         inv = id == 0 ? new Invoice { Kind = kind, DueDate = DateTime.Today.AddDays(30) } : books.GetInvoice(id);
         Title = id == 0 ? (sale ? "Lập hóa đơn bán hàng" : "Nhập hóa đơn mua hàng") : $"Hóa đơn {inv.Number}";
         products = books.Products(); productPicks = products.Select(p => new Pick(p.Id, p.Display)).ToList();
         accounts = Pick.Accounts(books.PostingAccounts());
+        byId = products.ToDictionary(p => p.Id); warehouses = new Stock(books).Warehouses().Select(w => new Pick(w.Id, w.Name)).ToList();
         partner = new SearchBox([]) { Width = 400 }; LoadPartners();
 
         Lines = new EditGrid<InvoiceLine>()
-            .Pick("Mã hàng", "ProductId", 170, () => productPicks).Text("Tên hàng hóa, dịch vụ", "Description", -1).Text("ĐVT", "Unit", 70)
+            .Pick("Mã hàng", "ProductId", 170, () => productPicks).Pick("Kho", "WarehouseId", 165, () => warehouses).Text("Tên hàng hóa, dịch vụ", "Description", -1).Pick("ĐVT", "Unit", 80, UnitsOf, freeText: true)
             .Number("Số lượng", "Qty", 90).Number("Đơn giá", "Price", 120).Money("Thành tiền", "Amount", 135)
-            .Pick("Thuế suất", "VatRate", 85, () => Pick.Vat).Money("Tiền thuế", "VatAmount", 120)
+            .Pick("Thuế suất", "VatRate", 85, () => Pick.Vat).Money("Tiền thuế", "VatAmount", 120).Text("Quy ra kho", "BaseText", 200, true)
             .Pick(sale ? "TK doanh thu" : "TK hàng / chi phí", "Account", 190, () => accounts);
+        Lines.Show("Kho", warehouses.Count > 0); Lines.Show("Quy ra kho", warehouses.Count > 0);
         Lines.NewRow = l => { l.Account = sale ? "5111" : "156"; l.Qty = 1; };
         Lines.CellChanged = Recalculate; Lines.Edited += ShowTotals;
 
         partner.Value = inv.PartnerId == 0 ? null : inv.PartnerId; date.SelectedDate = inv.Date; due.SelectedDate = inv.DueDate;
         eno.Text = inv.EInvoiceNo; note.Text = inv.Note; deduct.IsChecked = inv.VatDeductible; Lines.Load(inv.Lines);
+        foreach (var l in inv.Lines) { l.Factor = FactorOf(l); ShowBase(l); }
         date.SelectedDateChanged += (_, e) =>
         {   // Keep the same payment term when the invoice date moves.
             if (e.RemovedItems.Count > 0 && e.AddedItems.Count > 0 && due.SelectedDate is { } d) due.SelectedDate = d + ((DateTime)e.AddedItems[0]! - (DateTime)e.RemovedItems[0]!);
@@ -117,12 +121,27 @@ public class InvoiceWindow : AppWindow
         LoadPartners(); partner.Value = w.Partner.Id;
     }
 
+    List<Pick> UnitsOf(InvoiceLine l) => l.ProductId is { } id && byId.TryGetValue(id, out var p) ? Units.Parse(p).Select(u => new Pick(u.name, u.name)).ToList() : [];
+    decimal FactorOf(InvoiceLine l) => l.ProductId is { } id && byId.TryGetValue(id, out var p) ? Units.Factor(p, l.Unit) ?? 1 : 1;
+    void ShowBase(InvoiceLine l)
+    {
+        if (l.ProductId is not { } id || !byId.TryGetValue(id, out var p) || !p.Stocked) { l.BaseText = ""; return; }
+        l.BaseText = Units.Factor(p, l.Unit) == null ? "Chưa có quy đổi" : Units.Text(p, Units.ToStock(p, l.Unit, l.Qty));
+    }
+
     void Recalculate(InvoiceLine l, string field)
     {
         if (field == "ProductId" && products.FirstOrDefault(p => p.Id == l.ProductId) is { } p)
         {
-            l.Description = p.Name; l.Unit = p.Unit; l.Price = sale ? p.SalePrice : p.BuyPrice; l.VatRate = p.VatRate; if (sale) l.Account = p.RevenueAccount;
+            l.Description = p.Name; l.Unit = p.Unit; l.Price = sale ? p.SalePrice : p.BuyPrice; l.VatRate = p.VatRate; l.Account = sale ? p.RevenueAccount : p.Stocked ? p.StockAccount : l.Account; l.Factor = 1;
+            if (p.Stocked) l.WarehouseId ??= Lines.Rows.LastOrDefault(x => x != l && x.WarehouseId != null)?.WarehouseId ?? (warehouses.Count == 1 ? warehouses[0].Value as long? : null);
+            else l.WarehouseId = null;
         }
+        if (field == "Unit")
+        {   // Prices follow the unit: 15.500 a kg becomes 15.500.000 a ton.
+            var f = FactorOf(l); if (f != l.Factor) { l.Price = l.Price * f / l.Factor; l.Factor = f; Books.ComputeLine(l); }
+        }
+        ShowBase(l);
         // Amount and tax can be overtyped to match the supplier's rounding.
         if (field is "ProductId" or "Qty" or "Price") Books.ComputeLine(l);
         else if (field is "VatRate" or "Amount") Books.ComputeVat(l);
@@ -134,6 +153,18 @@ public class InvoiceWindow : AppWindow
         totals.Inlines.Clear();
         totals.Inlines.Add($"Tiền hàng:  {Ui.Money(s)} đ\nThuế GTGT:  {Ui.Money(v)} đ\n");
         totals.Inlines.Add(new System.Windows.Documents.Run($"Tổng cộng:  {Ui.Money(s + v)} đ") { FontWeight = FontWeights.Bold, FontSize = 20 });
+    }
+
+    /// <summary>Catches a slipped decimal mark and sales beyond what the warehouse holds.</summary>
+    bool StockOk()
+    {
+        var goods = inv.Lines.Where(l => l.ProductId is { } id && byId.TryGetValue(id, out var p) && p.Stocked && l.WarehouseId != null && Units.Factor(p, l.Unit) != null).Select(l => (l, p: byId[l.ProductId!.Value])).ToList();
+        foreach (var (l, p) in goods)
+        {
+            long q = Units.ToStock(p, l.Unit, l.Qty), usual = new Stock(books).LargestLine(p.Id, inv.Id);
+            if (usual > 0 && q > usual * 20 && !Dialogs.Confirm($"Số lượng {p.Name} lớn bất thường: {Units.Text(p, q)}.\n\nLần nhiều nhất trước đây là {Units.Text(p, usual)}. Dấu chấm là hàng nghìn, dấu phẩy là số lẻ: 25,5 khác 25.500. Vẫn lưu?", "Vẫn lưu", "Quay lại")) return false;
+        }
+        return !sale || StockCheck.Ask(books, goods.Select(g => (g.p, g.l.WarehouseId!.Value, Units.ToStock(g.p, g.l.Unit, g.l.Qty))), inv.Date, exceptInvoice: inv.Id);
     }
 
     public void Save(bool print)
@@ -150,6 +181,7 @@ public class InvoiceWindow : AppWindow
             if (c == 2) return;
             if (c == 0) { foreach (var l in inv.Lines.Where(l => l.VatRate == 8)) { l.VatRate = 10; Books.ComputeVat(l); l.Refresh(); } ShowTotals(); }
         }
+        if (!StockOk()) return;
         if (!sale && inv.EInvoiceNo != "" && books.Invoices(Invoice.Purchase, new(2000, 1, 1), new(2100, 1, 1)).FirstOrDefault(i => i.Id != inv.Id && i.PartnerId == inv.PartnerId && i.EInvoiceNo == inv.EInvoiceNo) is { } same
             && !Dialogs.Confirm($"Hóa đơn điện tử số {inv.EInvoiceNo} của nhà cung cấp này đã được nhập ở phiếu {same.Number}. Vẫn lưu?", "Vẫn lưu", "Quay lại")) return;
         books.SaveInvoice(inv);

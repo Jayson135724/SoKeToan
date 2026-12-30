@@ -76,8 +76,8 @@ public class UiTests
         var m = UiThread.Open(new MainWindow(b));
         m.Go("Báo cáo"); var r = (ReportsPage)m.Page!;
         for (int i = 0; i < ReportsPage.Names.Length; i++) { r.Menu.SelectedIndex = i; UiThread.Shot(m, $"r{i:00}"); if (i != 5) Assert.NotNull(r.Current); }
-        m.Go("Danh mục"); var l = (ListsPage)m.Page!; for (int i = 1; i < 3; i++) { l.Tabs.SelectedIndex = i; UiThread.Shot(m, $"d{i}"); }
-        m.Go("Cài đặt"); var s = (SettingsPage)m.Page!; for (int i = 1; i < 4; i++) { s.Tabs.SelectedIndex = i; UiThread.Shot(m, $"s{i}"); }
+        m.Go("Danh mục"); var l = (ListsPage)m.Page!; for (int i = 1; i < 4; i++) { l.Tabs.SelectedIndex = i; UiThread.Shot(m, $"d{i}"); }
+        m.Go("Kho hàng"); ((StockPage)m.Page!).Tabs.SelectedIndex = 1; UiThread.Shot(m, "h1"); m.Go("Cài đặt"); var s = (SettingsPage)m.Page!; for (int i = 1; i < 4; i++) { s.Tabs.SelectedIndex = i; UiThread.Shot(m, $"s{i}"); }
         m.Go("Tổng quan"); Assert.Empty(said); // looking around never leaves "unsaved changes" behind
     });
 
@@ -104,12 +104,12 @@ public class UiTests
     {
         var before = b.Invoices("S", new(2027, 1, 1), new(2027, 12, 31)).Count;
         var w = UiThread.Open(new InvoiceWindow(b, "S")); w.PartnerBox.Value = b.Partners().First(p => p.IsCustomer).Id;
-        w.Lines.CurrentCell = new(w.Lines.Items[0], w.Lines.Columns[1]);
+        w.Lines.CurrentCell = new(w.Lines.Items[0], w.Lines.Columns[2]);
         w.Lines.PasteText("Tư vấn\tGiờ\t10\t=500000*2\r\nIn ấn\tBộ\t2,5\t100.000\r\n"); UiThread.Settle();
         Assert.Equal([10_000_000L, 250_000L], w.Lines.Rows.Select(l => l.Amount)); Assert.Equal([1_000_000L, 25_000L], w.Lines.Rows.Select(l => l.VatAmount));
-        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[3]);
+        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[4]);
         Assert.Throws<UserError>(() => w.Lines.PasteText("12\tabc")); Assert.Equal(10, w.Lines.Rows[0].Qty); // refused as a whole
-        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[6]); w.Lines.PasteText("8%"); Assert.Equal(800_000, w.Lines.Rows[0].VatAmount);
+        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[7]); w.Lines.PasteText("8%"); Assert.Equal(800_000, w.Lines.Rows[0].VatAmount);
         var grid = (Panel)w.Content; foreach (var d in Find<DatePicker>(grid).Take(1)) d.SelectedDate = new DateTime(2027, 1, 5);
         answer(2); w.Save(false); Assert.Contains("8%", said.Single()); Assert.Equal(before, b.Invoices("S", new(2027, 1, 1), new(2027, 12, 31)).Count);
         answer(0); w.Save(false);
@@ -124,21 +124,48 @@ public class UiTests
         w.PartnerBox.Begin(null); UiThread.Type("hoa sen"); UiThread.Press(Key.Tab); // no accents, not the start of the name
         Assert.Equal(b.Partners().Single(p => p.Code == "KH01").Id, w.PartnerBox.Value);
         void At(int row, int col) { w.Lines.Focus(); w.Lines.CurrentCell = new(w.Lines.Items[row], w.Lines.Columns[col]); UiThread.Settle(); }
-        At(0, 0); UiThread.Type("muc"); UiThread.Press(Key.Enter);
-        Assert.Equal(("Hộp mực in laser", 450_000L), (w.Lines.Rows[0].Description, w.Lines.Rows[0].Amount));
-        At(0, 3); UiThread.Type("=10*2"); UiThread.Press(Key.Tab); Assert.Equal((20m, 9_000_000L, 900_000L), (w.Lines.Rows[0].Qty, w.Lines.Rows[0].Amount, w.Lines.Rows[0].VatAmount));
-        UiThread.Type("500.000"); UiThread.Press(Key.Enter); Assert.Equal(10_000_000, w.Lines.Rows[0].Amount); // Tab had moved on to the price
-        At(0, 4); UiThread.Type("abc"); UiThread.Press(Key.Enter); Assert.Throws<UserError>(() => w.Save(false)); // bad entry is refused, not dropped
-        UiThread.Press(Key.Escape); UiThread.Press(Key.Escape); Assert.Equal(500_000, w.Lines.Rows[0].Price);
-        At(0, 6); UiThread.Type("5"); UiThread.Press(Key.Enter); Assert.Equal((5, 500_000L), (w.Lines.Rows[0].VatRate, w.Lines.Rows[0].VatAmount));
-        UiThread.Shot(w, "k1"); w.Save(false); Assert.Equal(10_500_000, b.Invoices("S", DateTime.Today, DateTime.Today)[0].Total); Assert.Empty(said);
+        At(0, 0); UiThread.Type("tam"); UiThread.Press(Key.Enter);
+        Assert.Equal(("Gạo trắng 5% tấm", 15_500L), (w.Lines.Rows[0].Description, w.Lines.Rows[0].Amount));
+        At(0, 1); UiThread.Type("cang"); UiThread.Press(Key.Enter); Assert.Equal(new Stock(b).Warehouses()[1].Id, w.Lines.Rows[0].WarehouseId);
+        At(0, 4); UiThread.Type("=10*2"); UiThread.Press(Key.Tab); Assert.Equal((20m, 310_000L, 15_500L), (w.Lines.Rows[0].Qty, w.Lines.Rows[0].Amount, w.Lines.Rows[0].VatAmount));
+        UiThread.Type("16.000"); UiThread.Press(Key.Enter); Assert.Equal(320_000, w.Lines.Rows[0].Amount); // Tab had moved on to the price
+        At(0, 5); UiThread.Type("abc"); UiThread.Press(Key.Enter); Assert.Throws<UserError>(() => w.Save(false)); // bad entry is refused, not dropped
+        UiThread.Press(Key.Escape); UiThread.Press(Key.Escape); Assert.Equal(16_000, w.Lines.Rows[0].Price);
+        At(0, 7); UiThread.Type("10"); UiThread.Press(Key.Enter); Assert.Equal((10, 32_000L), (w.Lines.Rows[0].VatRate, w.Lines.Rows[0].VatAmount));
+        At(0, 3); UiThread.Type("tan"); UiThread.Press(Key.Enter); // unit without accents; the price follows the unit
+        Assert.Equal(("Tấn", 16_000_000m, 320_000_000L, "20.000 kg (20 Tấn)"), (w.Lines.Rows[0].Unit, w.Lines.Rows[0].Price, w.Lines.Rows[0].Amount, w.Lines.Rows[0].BaseText));
+        At(0, 4); UiThread.Type("2,5"); UiThread.Press(Key.Enter); UiThread.Shot(w, "k1");
+        w.Save(false); Assert.Equal(44_000_000, b.Invoices("S", DateTime.Today, DateTime.Today)[0].Total); Assert.Empty(said);
+    });
+
+    [Fact]
+    public void WarnsAboutDecimalSlipAndMissingStock() => UiThread.Run((b, said, answer) =>
+    {
+        int n = b.Invoices("S", new(2000, 1, 1), new(2100, 1, 1)).Count;
+        var w = UiThread.Open(new InvoiceWindow(b, "S")); w.PartnerBox.Value = b.Partners().First(p => p.IsCustomer).Id;
+        w.Lines.CurrentCell = new(w.Lines.Items[0], w.Lines.Columns[0]); w.Lines.PasteText("TAM5\tKho Cần Thơ\tGạo\tTấn\t25.500"); Assert.Equal("25.500.000 kg (25.500 Tấn)", w.Lines.Rows[0].BaseText);
+        answer(1); w.Save(false); Assert.Contains("lớn bất thường", said.Single()); said.Clear();
+        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[4]); w.Lines.PasteText("600"); w.Save(false); Assert.Contains("Không đủ hàng", said.Single()); Assert.Equal(n, b.Invoices("S", new(2000, 1, 1), new(2100, 1, 1)).Count);
+        w.Lines.PasteText("25,5"); said.Clear(); w.Save(false); Assert.Empty(said); Assert.Equal(25_500_000, b.GetInvoice(b.Invoices("S", DateTime.Today, DateTime.Today)[0].Id).Lines[0].BaseQty);
+    });
+
+    [Fact]
+    public void CountAndTransferThroughWindows() => UiThread.Run((b, said, _) =>
+    {
+        var st = new Stock(b); var today = DateTime.Today; var jas = b.Products().Single(p => p.Code == "JASMINE"); long k1 = st.Warehouses()[0].Id, k2 = st.Warehouses()[1].Id, had = st.OnHand(today)[(jas.Id, k1)];
+        var c = UiThread.Open(new StockWindow(b, new StockDoc { Kind = StockDoc.Adjust })); c.From.Value = k1; c.Lines.CurrentCell = new(c.Lines.Items[0], c.Lines.Columns[0]); c.Lines.PasteText("JASMINE\tkg");
+        var l = c.Lines.Rows.Single(); Assert.Equal(had / 1000m, l.Book); l.Counted = l.Book - 30; c.Lines.CellChanged!(l, "Counted"); UiThread.Shot(c, "q1"); Assert.Contains(Find<TextBlock>(c.Lines), x => x.Text == jas.Display); c.Save(); Assert.Equal(had - 30_000, st.OnHand(today)[(jas.Id, k1)]);
+        var t = UiThread.Open(new StockWindow(b, new StockDoc())); t.From.Value = k1; t.To.Value = k2; t.Lines.CurrentCell = new(t.Lines.Items[0], t.Lines.Columns[0]); t.Lines.PasteText("JASMINE\tTấn\t2\t1,99"); UiThread.Shot(t, "q2"); t.Save();
+        Assert.Equal(1_990_000, st.OnHand(today)[(jas.Id, k2)]); Assert.Empty(said);
+        // Reopening the count shows the balance without its own correction, and changes nothing.
+        var again = UiThread.Open(new StockWindow(b, st.GetDoc(st.Docs(today, today).Single(d => d.Kind == "KK").Id))); Assert.Equal((had - 2_000_000) / 1000m, again.Lines.Rows[0].Book); again.Close(); Assert.Empty(said);
     });
 
     [Fact]
     public void ProductFillsLine() => UiThread.Run((b, said, _) =>
     {
-        var w = UiThread.Open(new InvoiceWindow(b, "S")); w.Lines.CurrentCell = new(w.Lines.Items[0], w.Lines.Columns[0]); w.Lines.PasteText("GIAY-A4");
-        var l = w.Lines.Rows.Single(); Assert.Equal(("Giấy in A4 70gsm", 72_000L, 10, "5111"), (l.Description, l.Amount, l.VatRate, l.Account));
+        var w = UiThread.Open(new InvoiceWindow(b, "S")); w.Lines.CurrentCell = new(w.Lines.Items[0], w.Lines.Columns[0]); w.Lines.PasteText("DV-VC");
+        var l = w.Lines.Rows.Single(); Assert.Equal(("Dịch vụ vận chuyển", 3_500_000L, 10, "5113"), (l.Description, l.Amount, l.VatRate, l.Account));
     });
 
     [Fact]

@@ -27,6 +27,16 @@
 - Cột tài khoản: hàng để bán chọn 156, chi phí văn phòng chọn 6422, chi phí bán hàng chọn 6421, tài sản cố định chọn 2111.
 - Nếu tiền thuế trên hóa đơn lệch vài đồng do làm tròn, sửa trực tiếp ở cột Tiền thuế.
 
+## Kho hàng
+1. Vào Danh mục, thẻ Kho, thêm từng kho.
+2. Ở thẻ Hàng hóa, đánh dấu Theo dõi kho, đơn vị gốc ghi kg, cột Quy đổi ghi Tấn=1000; Bao=50.
+3. Vào Kho hàng, bấm Tồn đầu kỳ để nhập số lượng và giá trị đang có ở từng kho.
+- Khi lập hóa đơn mua, bán: chọn kho và đơn vị. Đổi từ kg sang Tấn thì đơn giá tự đổi theo. Cột Quy ra kho cho thấy số kg thật sự, hãy nhìn lại trước khi lưu.
+- Chuyển kho: nhập số xuất và số thực nhận. Phần thiếu được tính là hao hụt.
+- Kiểm kê: nhập số thực đếm, phần mềm tự tính chênh lệch.
+- Cuối tháng bấm Tính giá vốn. Phần mềm tính bình quân gia quyền cả tháng và tự lập bút toán. Có hóa đơn nhập trễ thì bấm lại.
+- Viết 25,5 tấn bằng dấu phẩy. Viết 25.500 nghĩa là hai mươi lăm nghìn năm trăm.
+
 ## Tiền lương
 1. Chọn tháng, nhập ngày công, thưởng và khoản trừ khác.
 2. Bấm Ghi sổ. Phần mềm tự lập bút toán lương, bảo hiểm và thuế TNCN.
@@ -34,7 +44,7 @@
 - Khi Nhà nước đổi mức lương hoặc giảm trừ: vào Cài đặt, phần Tham số lương, thuế, thêm mức mới từ ngày áp dụng.
 
 ## Việc cuối tháng và cuối năm
-- Phần mềm không theo dõi tồn kho. Cuối tháng, tự tính giá vốn rồi vào Nhật ký chung, Thêm bút toán, chọn mẫu Giá vốn hàng bán.
+- Hàng có theo dõi kho: vào Kho hàng, bấm Tính giá vốn. Hàng không theo dõi kho: tự tính rồi vào Nhật ký chung, Thêm bút toán, chọn mẫu Giá vốn.
 - Khấu hao, phân bổ chi phí và khấu trừ thuế GTGT cũng có mẫu sẵn.
 - Cuối năm, bấm Kết chuyển cuối năm. Có thể bấm lại nếu số liệu thay đổi.
 - Sau khi nộp báo cáo, vào Cài đặt để khóa sổ.

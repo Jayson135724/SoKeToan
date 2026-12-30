@@ -12,20 +12,22 @@ public static class SampleData
         });
         b.SavePartners(
         [
-            new() { Code = "KH01", Name = "Công ty TNHH Hoa Sen Mẫu", TaxCode = "0000000001", Address = "12 Đường Số 1, Quận Mẫu", IsCustomer = true },
-            new() { Code = "KH02", Name = "Cửa hàng Bình An Mẫu", Address = "45 Đường Số 2, Quận Mẫu", IsCustomer = true },
-            new() { Code = "KH03", Name = "Công ty CP Xây dựng Thử Nghiệm", TaxCode = "0000000003", Address = "7 Đường Số 3, Quận Mẫu", IsCustomer = true },
-            new() { Code = "NCC01", Name = "Công ty TNHH Giấy Ví Dụ", TaxCode = "0000000011", Address = "88 Khu công nghiệp Mẫu", IsSupplier = true },
+            new() { Code = "KH01", Name = "Hoa Sen Rice Trading (Mẫu)", Address = "1 Sample Road, Singapore", IsCustomer = true },
+            new() { Code = "KH02", Name = "Siêu thị Bình An Mẫu", Address = "45 Đường Số 2, Quận Mẫu", IsCustomer = true },
+            new() { Code = "KH03", Name = "Công ty CP Thực phẩm Thử Nghiệm", TaxCode = "0000000003", Address = "7 Đường Số 3, Quận Mẫu", IsCustomer = true },
+            new() { Code = "NCC01", Name = "HTX Lúa gạo Ví Dụ", TaxCode = "0000000011", Address = "88 Khu công nghiệp Mẫu", IsSupplier = true },
             new() { Code = "NCC02", Name = "Điện lực Mẫu", TaxCode = "0000000012", IsSupplier = true },
             new() { Code = "NCC03", Name = "Văn phòng cho thuê Minh Họa", TaxCode = "0000000013", IsSupplier = true },
         ]);
         b.SaveProducts(
         [
-            new() { Code = "GIAY-A4", Name = "Giấy in A4 70gsm", Unit = "Ream", SalePrice = 72_000, BuyPrice = 55_000 },
-            new() { Code = "MUC-IN", Name = "Hộp mực in laser", Unit = "Hộp", SalePrice = 450_000, BuyPrice = 320_000 },
-            new() { Code = "BUT-BI", Name = "Bút bi xanh (hộp 20 cây)", Unit = "Hộp", SalePrice = 85_000, BuyPrice = 60_000 },
-            new() { Code = "DV-BT", Name = "Dịch vụ bảo trì máy in", Unit = "Lần", SalePrice = 600_000, RevenueAccount = "5113" },
+            new() { Code = "ST25", Name = "Gạo thơm ST25", Unit = "kg", SalePrice = 27_000, BuyPrice = 22_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=50" },
+            new() { Code = "TAM5", Name = "Gạo trắng 5% tấm", Unit = "kg", SalePrice = 15_500, BuyPrice = 13_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=50" },
+            new() { Code = "JASMINE", Name = "Gạo Jasmine", Unit = "kg", SalePrice = 19_000, BuyPrice = 15_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=25" },
+            new() { Code = "DV-VC", Name = "Dịch vụ vận chuyển", Unit = "Chuyến", SalePrice = 3_500_000, RevenueAccount = "5113" },
         ]);
+        var stock = new Stock(b);
+        stock.SaveWarehouses([new() { Code = "K1", Name = "Kho Cần Thơ", Address = "Khu công nghiệp Mẫu, Cần Thơ", Keeper = "Phạm Văn Kho" }, new() { Code = "K2", Name = "Kho Cảng TP.HCM", Address = "Cảng Mẫu, TP. Hồ Chí Minh", Keeper = "Ngô Thị Cảng" }]);
         b.SaveEmployees(
         [
             new() { Code = "NV01", Name = "Trần Văn Mẫu", Position = "Giám đốc", BaseSalary = 28_000_000, InsuredSalary = 15_000_000, ExemptAllowance = 730_000, Dependents = 1 },
@@ -40,13 +42,19 @@ public static class SampleData
         b.SaveJournal(new Journal
         {
             Source = "OPEN", Date = m0.AddDays(-1), Description = "Số dư đầu kỳ",
-            Lines = [new() { Account = "1111", Debit = 50_000_000 }, new() { Account = "1121", Debit = 400_000_000 }, new() { Account = "156", Debit = 150_000_000 }, new() { Account = "4111", Credit = 600_000_000 }],
+            Lines = [new() { Account = "1111", Debit = 80_000_000 }, new() { Account = "1121", Debit = 2_500_000_000 }, new() { Account = "156", Debit = 1_670_000_000 }, new() { Account = "4111", Credit = 4_250_000_000 }],
         });
 
-        InvoiceLine Line(string code, decimal qty, bool sale, DateTime date)
+        var ware = stock.Warehouses(); long canTho = ware[0].Id, port = ware[1].Id;
+        stock.SaveDoc(new StockDoc
+        {
+            Kind = StockDoc.Opening, Date = m0.AddDays(-1), WarehouseId = canTho, Note = "Tồn kho khi bắt đầu dùng phần mềm",
+            Lines = [new() { ProductId = prod["ST25"].Id, Unit = "Tấn", Qty = 20, Value = 430_000_000 }, new() { ProductId = prod["TAM5"].Id, Unit = "Tấn", Qty = 50, Value = 640_000_000 }, new() { ProductId = prod["JASMINE"].Id, Unit = "Tấn", Qty = 40, Value = 600_000_000 }],
+        });
+        InvoiceLine Line(string code, decimal tons, bool sale, long warehouse, int? vat = null)
         {
             var p = prod[code];
-            var l = new InvoiceLine { ProductId = p.Id, Description = p.Name, Unit = p.Unit, Qty = qty, Price = sale ? p.SalePrice : p.BuyPrice, VatRate = date <= new DateTime(2026, 12, 31) ? 8 : 10, Account = sale ? p.RevenueAccount : "156" };
+            var l = new InvoiceLine { ProductId = p.Id, Description = p.Name, Unit = "Tấn", Qty = tons, Price = (sale ? p.SalePrice : p.BuyPrice) * 1000, VatRate = vat ?? p.VatRate, WarehouseId = warehouse, Account = sale ? p.RevenueAccount : "156" };
             Books.ComputeLine(l); return l;
         }
         Invoice Doc(string kind, DateTime date, int due, Partner p, string e, params InvoiceLine[] lines)
@@ -65,7 +73,12 @@ public static class SampleData
             var s = m0.AddMonths(m);
             // The last month is only filled up to today.
             DateTime D(int day) { var d = s.AddDays(day - 1); return d <= today ? d : today; }
-            var p1 = Doc("P", D(3), 30, sup[0], $"1C26T-{310 + m}", Line("GIAY-A4", 1600, false, s), Line("MUC-IN", 300, false, s), Line("BUT-BI", 300, false, s));
+            var p1 = Doc("P", D(2), 30, sup[0], $"1C26T-{310 + m}", Line("ST25", 60, false, canTho), Line("TAM5", 120 + 5 * m, false, canTho));
+            stock.SaveDoc(new StockDoc
+            {
+                Kind = StockDoc.Transfer, Date = D(4), WarehouseId = canTho, ToWarehouseId = port, Note = "Chuyển ra cảng chờ xuất khẩu",
+                Lines = [new() { ProductId = prod["ST25"].Id, Unit = "Tấn", Qty = 50, Received = 49.9m }, new() { ProductId = prod["TAM5"].Id, Unit = "Tấn", Qty = 60, Received = 59.85m }],
+            });
             var rent = new InvoiceLine { Description = "Thuê văn phòng tháng " + s.ToString("MM/yyyy"), Unit = "Tháng", Qty = 1, Price = 8_000_000, VatRate = 10, Account = "6422" };
             var power = new InvoiceLine { Description = "Tiền điện tháng " + s.ToString("MM/yyyy"), Unit = "Kỳ", Qty = 1, Price = 2_350_000 + 120_000 * m, VatRate = 8, Account = "6422" };
             if (s > new DateTime(2026, 12, 31)) power.VatRate = 10;
@@ -74,12 +87,13 @@ public static class SampleData
             Doc("P", D(12), 10, sup[1], $"1C26T-{9000 + m}", power);
             Pay(p2, D(8), p2.Total);
             if (m == 0) Pay(p1, D(28), p1.Total);
-            var s1 = Doc("S", D(6), 30, cust[0], $"1C26M-{100 + 3 * m}", Line("GIAY-A4", 1200 + 60 * m, true, s), Line("MUC-IN", 200, true, s));
-            var s2 = Doc("S", D(11), 15, cust[1], $"1C26M-{101 + 3 * m}", Line("BUT-BI", 300, true, s), Line("GIAY-A4", 400, true, s));
-            Doc("S", D(18), 30, cust[2], $"1C26M-{102 + 3 * m}", Line("MUC-IN", 110 + 8 * m, true, s), Line("DV-BT", 6, true, s));
+            var s1 = Doc("S", D(6), 30, cust[0], $"1C26M-{100 + 3 * m}", Line("ST25", 45, true, port, 0), Line("TAM5", 50, true, port, 0));
+            var truck = new InvoiceLine { ProductId = prod["DV-VC"].Id, Description = "Dịch vụ vận chuyển", Unit = "Chuyến", Qty = 2, Price = 3_500_000, VatRate = s <= new DateTime(2026, 12, 31) ? 8 : 10, Account = "5113" };
+            Books.ComputeLine(truck);
+            var s2 = Doc("S", D(11), 15, cust[1], $"1C26M-{101 + 3 * m}", Line("JASMINE", 8, true, canTho), truck);
+            Doc("S", D(18), 30, cust[2], $"1C26M-{102 + 3 * m}", Line("TAM5", 40 + 2 * m, true, canTho));
             if (m < 2) Pay(s1, D(27), s1.Total);
             Pay(s2, D(14), m == 0 ? s2.Total : 10_000_000, "1111");
-            b.SaveJournal(new Journal { Date = D(28), Description = "Giá vốn hàng bán trong kỳ", Lines = [new() { Account = "632", Debit = 197_000_000 }, new() { Account = "156", Credit = 197_000_000 }] });
             if (m < 2)
             {
                 var pr = b.GetPayroll(s.ToString("yyyy-MM"));
@@ -87,5 +101,7 @@ public static class SampleData
                 b.SaveCash(new CashVoucher { Kind = "C", Date = s.AddMonths(1).AddDays(-1), MoneyAccount = "1121", ContraAccount = "334", Amount = pr.Lines.Sum(l => l.Net), Reason = "Trả lương tháng " + s.ToString("MM/yyyy") });
             }
         }
+        stock.SaveDoc(new StockDoc { Kind = StockDoc.Adjust, Date = m0.AddMonths(1).AddDays(19), WarehouseId = canTho, Note = "Kiểm kê tháng: thiếu do ẩm", Lines = [new() { ProductId = prod["JASMINE"].Id, Unit = "kg", Qty = -120 }] });
+        stock.PostCosts(today);
     }
 }

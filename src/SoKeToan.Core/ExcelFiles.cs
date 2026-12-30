@@ -189,7 +189,11 @@ public static class ExcelLists
         new("Mã", p => p.Code, (p, s) => p.Code = s, true), new("Tên", p => p.Name, (p, s) => p.Name = s, true),
         new("Đơn vị tính", p => p.Unit, (p, s) => p.Unit = s), new("Giá bán", p => p.SalePrice, (p, s) => p.SalePrice = Dec(s)),
         new("Giá mua", p => p.BuyPrice, (p, s) => p.BuyPrice = Dec(s)), new("Thuế suất", p => Reports.VatName(p.VatRate), (p, s) => p.VatRate = Rate(s)),
-        new("TK doanh thu", p => p.RevenueAccount, (p, s) => p.RevenueAccount = s == "" ? "5111" : s));
+        new("TK doanh thu", p => p.RevenueAccount, (p, s) => p.RevenueAccount = s == "" ? "5111" : s),
+        new("Theo dõi kho", p => X(p.Stocked), (p, s) => p.Stocked = Yes(s)), new("Quy đổi", p => p.Conversions, (p, s) => p.Conversions = s), new("TK kho", p => p.StockAccount, (p, s) => p.StockAccount = s == "" ? "156" : s));
+
+    public static readonly ExcelList<Warehouse> Warehouses = new("Kho", p => p.Code,
+        new("Mã", p => p.Code, (p, s) => p.Code = s, true), new("Tên kho", p => p.Name, (p, s) => p.Name = s, true), new("Địa chỉ", p => p.Address, (p, s) => p.Address = s), new("Thủ kho", p => p.Keeper, (p, s) => p.Keeper = s));
 
     public static readonly ExcelList<Employee> Employees = new("Nhân viên", p => p.Code,
         new("Mã", p => p.Code, (p, s) => p.Code = s, true), new("Họ và tên", p => p.Name, (p, s) => p.Name = s, true),

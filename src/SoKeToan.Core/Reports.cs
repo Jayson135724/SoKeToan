@@ -343,6 +343,79 @@ public class Reports(Books books)
         return r;
     }
 
+    // ---------- Stock ----------
+
+    static decimal Q(long stock) => (decimal)stock / Units.Scale;
+
+    public Report StockOnHand(DateTime asOf)
+    {
+        var stock = new Stock(books); var hand = stock.OnHand(asOf); var ws = stock.Warehouses(); var products = books.Products().Where(p => p.Stocked).ToList();
+        var r = new Report { Title = "TỒN KHO THEO TỪNG KHO", Subtitle = $"Đến ngày {asOf:dd/MM/yyyy}", Landscape = true, Note = "Số lượng tính theo đơn vị gốc của từng mặt hàng." }
+            .Col("Mã hàng", ColKind.Text, 2.2).Col("Tên hàng", ColKind.Text, 5).Col("ĐVT", ColKind.Center, 1.2);
+        foreach (var w in ws) r.Col(w.Name, ColKind.Number, 2.8);
+        r.Col("Tổng cộng", ColKind.Number, 2.8).Col("Quy đổi", ColKind.Text, 3.2);
+        foreach (var p in products)
+        {
+            var q = ws.Select(w => hand.GetValueOrDefault((p.Id, w.Id))).ToList(); long sum = q.Sum();
+            var big = Units.Parse(p).Skip(1).OrderByDescending(u => u.factor).FirstOrDefault();
+            r.Rows.Add(new ReportRow([p.Code, p.Name, p.Unit, .. q.Select(x => x == 0 ? null : (object?)Q(x)), Q(sum), big.factor > 0 ? $"{Q(sum) / big.factor:#,##0.###} {big.name}" : ""]));
+        }
+        return r;
+    }
+
+    public Report StockMovement(DateTime from, DateTime to)
+    {
+        // Average cost is worked out per month, so the report always covers whole months.
+        from = new(from.Year, from.Month, 1); to = new DateTime(to.Year, to.Month, 1).AddMonths(1).AddDays(-1);
+        var products = books.Products().ToDictionary(p => p.Id);
+        var r = new Report { Title = "TỔNG HỢP NHẬP - XUẤT - TỒN", Subtitle = Period(from, to), Landscape = true, Note = "Giá vốn bình quân gia quyền cuối tháng, tính chung các kho. Xuất khác gồm hao hụt, điều chỉnh; số âm là thừa." }
+            .Col("Tên hàng", ColKind.Text, 4.4).Col("ĐVT", ColKind.Center, 1.1).Col("SL đầu kỳ", ColKind.Number, 2.1).Col("Giá trị đầu kỳ", ColKind.Money, 2.7).Col("SL nhập", ColKind.Number, 2.1).Col("Giá trị nhập", ColKind.Money, 2.7)
+            .Col("SL bán", ColKind.Number, 2.1).Col("Giá vốn bán", ColKind.Money, 2.7).Col("SL xuất khác", ColKind.Number, 1.9).Col("Giá trị xuất khác", ColKind.Money, 2.4).Col("SL cuối kỳ", ColKind.Number, 2.1).Col("Giá trị cuối kỳ", ColKind.Money, 2.7);
+        foreach (var g in new Stock(books).Costs(to).Where(c => c.Month >= from).GroupBy(c => c.ProductId).OrderBy(g => products[g.Key].Code))
+        {
+            var a = g.First(); var z = g.Last(); var p = products[g.Key];
+            r.Add(p.Name, p.Unit, Q(a.OpenQty), a.OpenValue, Q(g.Sum(c => c.InQty)), g.Sum(c => c.InValue), Q(g.Sum(c => c.SaleQty)), g.Sum(c => c.SaleValue), Q(g.Sum(c => c.AdjustQty)), g.Sum(c => c.AdjustValue), Q(z.CloseQty), z.CloseValue);
+        }
+        r.Total("Tổng cộng", 0, 3, 5, 7, 9, 11);
+        return r;
+    }
+
+    public Report StockCard(long productId, long? warehouseId, DateTime from, DateTime to)
+    {
+        var p = books.Products().Single(x => x.Id == productId); var ws = new Stock(books).Warehouses().ToDictionary(w => w.Id, w => w.Name);
+        var where = "m.product_id=@productId AND (@warehouseId IS NULL OR m.warehouse_id=@warehouseId)";
+        var r = new Report { Title = "THẺ KHO", Subtitle = $"{p.Display} - {(warehouseId is { } id ? ws[id] : "Tất cả các kho")}\n{Period(from, to)}", Note = $"Đơn vị: {p.Unit}" }
+            .Col("Ngày", ColKind.Date, 2).Col("Số phiếu", ColKind.Text, 2).Col("Nội dung", ColKind.Text, 5).Col("Kho", ColKind.Text, 3).Col("Nhập", ColKind.Number, 2.3).Col("Xuất", ColKind.Number, 2.3).Col("Tồn", ColKind.Number, 2.4);
+        long bal = C.ExecuteScalar<long>($"SELECT COALESCE(SUM(qty),0) FROM stock_move m WHERE {where} AND m.date<@from", new { productId, warehouseId, from });
+        r.Rows.Add(new ReportRow([null, null, "Tồn đầu kỳ", null, null, null, Q(bal)], RowStyle.Bold)); long inn = 0, outt = 0;
+        foreach (var m in C.Query<(DateTime d, string n, string kind, long w, long q, string? partner, string? dk)>($"""
+            SELECT m.date,m.number,m.kind,m.warehouse_id,m.qty,(SELECT p.name FROM invoice i JOIN partner p ON p.id=i.partner_id WHERE m.source='I' AND i.id=m.doc_id),
+            (SELECT d.kind FROM stock_doc d WHERE m.source='S' AND d.id=m.doc_id) FROM stock_move m WHERE {where} AND m.date BETWEEN @from AND @to AND m.qty<>0 ORDER BY m.date,m.qty<0,m.number
+            """, new { productId, warehouseId, from, to }))
+        {
+            bal += m.q; if (m.q > 0) inn += m.q; else outt -= m.q;
+            var text = m.dk switch { "CK" => m.q > 0 ? "Nhận chuyển kho" : "Xuất chuyển kho", "KK" => "Điều chỉnh, kiểm kê", "TD" => "Tồn đầu kỳ", _ => (m.kind == "IN" ? "Mua của " : "Bán cho ") + m.partner };
+            r.Add(m.d, m.n, text, ws[m.w], m.q > 0 ? Q(m.q) : null, m.q < 0 ? Q(-m.q) : null, Q(bal));
+        }
+        r.Rows.Add(new ReportRow([null, null, "Tồn cuối kỳ", null, Q(inn), Q(outt), Q(bal)], RowStyle.Bold));
+        return r;
+    }
+
+    public Report StockSlip(StockDoc d)
+    {
+        var products = books.Products().ToDictionary(p => p.Id); bool ck = d.Kind == StockDoc.Transfer;
+        var r = new Report { Title = ck ? "PHIẾU CHUYỂN KHO" : d.Kind == StockDoc.Adjust ? "PHIẾU ĐIỀU CHỈNH KHO" : "TỒN KHO ĐẦU KỲ", Subtitle = $"Số {d.Number} - Ngày {d.Date:dd/MM/yyyy}\n{(ck ? $"Từ {d.WarehouseName} đến {d.ToName}" : d.WarehouseName)}", Note = d.Note }
+            .Col("STT", ColKind.Center, 1).Col("Tên hàng", ColKind.Text, 6).Col("ĐVT", ColKind.Center, 1.5).Col(ck ? "SL xuất" : "Số lượng", ColKind.Number, 2.5);
+        if (ck) r.Col("SL thực nhận", ColKind.Number, 2.5).Col("Hao hụt", ColKind.Number, 2.2); if (d.Kind == StockDoc.Opening) r.Col("Giá trị", ColKind.Money, 3); r.Col("Ghi chú", ColKind.Text, 3);
+        int n = 0;
+        foreach (var l in d.Lines)
+        {
+            object?[] c = [(++n).ToString(), products[l.ProductId].Name, l.Unit, l.Qty];
+            r.Rows.Add(new ReportRow(ck ? [.. c, l.Received, l.Qty - l.Received, l.Note] : d.Kind == StockDoc.Opening ? [.. c, l.Value, l.Note] : [.. c, l.Note]));
+        }
+        return r;
+    }
+
     // ---------- Payroll ----------
 
     public Report PayrollTable(Payroll p)
