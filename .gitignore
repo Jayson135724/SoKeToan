@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+*.user
+dist/
+TestResults/
+*.db
+*.db-shm
+*.db-wal
+*.skt
