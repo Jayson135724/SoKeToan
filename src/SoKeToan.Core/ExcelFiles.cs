@@ -186,7 +186,7 @@ public static class ExcelLists
         new("Khách hàng", p => X(p.IsCustomer), (p, s) => p.IsCustomer = Yes(s)), new("Nhà cung cấp", p => X(p.IsSupplier), (p, s) => p.IsSupplier = Yes(s)));
 
     public static readonly ExcelList<Product> Products = new("Hàng hóa - Dịch vụ", p => p.Code,
-        new("Mã", p => p.Code, (p, s) => p.Code = s, true), new("Tên", p => p.Name, (p, s) => p.Name = s, true),
+        new("Mã", p => p.Code, (p, s) => p.Code = s, true), new("Tên", p => p.Name, (p, s) => p.Name = s, true), new("Tên tiếng Anh", p => p.NameEn, (p, s) => p.NameEn = s),
         new("Đơn vị tính", p => p.Unit, (p, s) => p.Unit = s), new("Giá bán", p => p.SalePrice, (p, s) => p.SalePrice = Dec(s)),
         new("Giá mua", p => p.BuyPrice, (p, s) => p.BuyPrice = Dec(s)), new("Thuế suất", p => Reports.VatName(p.VatRate), (p, s) => p.VatRate = Rate(s)),
         new("TK doanh thu", p => p.RevenueAccount, (p, s) => p.RevenueAccount = s == "" ? "5111" : s),

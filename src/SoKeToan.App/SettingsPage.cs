@@ -13,7 +13,8 @@ public class CompanyForm : WrapPanel
     public CompanyForm()
     {
         foreach (var (p, l, w) in new[] { ("Name", "Tên đơn vị (bắt buộc)", 450.0), ("TaxCode", "Mã số thuế", 200), ("Address", "Địa chỉ", 450), ("Phone", "Điện thoại", 200), ("BankAccount", "Số tài khoản ngân hàng", 250), ("BankName", "Tên ngân hàng", 400),
-            ("Director", "Giám đốc", 210), ("Accountant", "Kế toán trưởng", 210), ("Cashier", "Thủ quỹ", 210) })
+            ("Director", "Giám đốc", 210), ("Accountant", "Kế toán trưởng", 210), ("Cashier", "Thủ quỹ", 210), ("NameEn", "Tên tiếng Anh (hóa đơn xuất khẩu)", 450), ("AddressEn", "Địa chỉ tiếng Anh", 450),
+            ("FxBankAccount", "Tài khoản ngoại tệ", 250), ("FxBankName", "Ngân hàng (tên tiếng Anh)", 400), ("Swift", "Mã SWIFT", 160) })
             Children.Add(Ui.Field(l, boxes[p] = new TextBox { Width = w }));
         foreach (var r in new[] { "Vùng I (nội thành Hà Nội, TP.HCM...)", "Vùng II", "Vùng III", "Vùng IV" }) region.Items.Add(r);
         Children.Add(Ui.Field("Vùng lương tối thiểu (dùng tính trần BHTN)", region));

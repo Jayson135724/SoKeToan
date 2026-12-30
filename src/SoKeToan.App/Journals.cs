@@ -50,13 +50,14 @@ public class JournalWindow : AppWindow
     readonly bool readOnly; string saved = ""; bool done;
     public EditGrid<JournalLine> Lines { get; }
 
-    public JournalWindow(Books books, Journal j) : base("", 1080, 680)
+    public JournalWindow(Books books, Journal j) : base("", 1260, 720)
     {
         this.books = books; this.j = j; readOnly = j.Source is not ("MANUAL" or "OPEN" or "CLOSE");
         Title = j.Source == "OPEN" ? "Số dư đầu kỳ" : j.Id == 0 ? "Thêm bút toán" : "Bút toán " + j.Number;
+        var money = Fx.Currencies.Skip(1).Select(c => new Pick(c, c)).Prepend(new Pick("", "")).ToList();
         var acc = Pick.Accounts(books.PostingAccounts()); var partners = new List<Pick> { new(null, "") }; partners.AddRange(Pick.Partners(books.Partners()));
         Lines = new EditGrid<JournalLine>().Pick("Tài khoản", "Account", 280, () => acc).Pick("Đối tượng (cho 131, 331)", "PartnerId", 230, () => partners)
-            .Money("Nợ", "Debit", 145).Money("Có", "Credit", 145).Text("Ghi chú", "Note", -1);
+            .Money("Nợ", "Debit", 145).Money("Có", "Credit", 145).Pick("Ngoại tệ", "Currency", 90, () => money).Number("Số ngoại tệ", "FxValue", 125).Text("Ghi chú", "Note", -1);
         Lines.Load(j.Lines); Lines.Edited += Totals; Lines.IsReadOnly = readOnly;
         date.SelectedDate = j.Date; text.Text = j.Description; date.IsEnabled = !readOnly; text.IsReadOnly = readOnly;
         var head = Ui.Row(Ui.Field("Ngày", date), Ui.Field("Diễn giải", text));
@@ -71,7 +72,7 @@ public class JournalWindow : AppWindow
             head.Children.Insert(0, Ui.Field("Mẫu có sẵn (không bắt buộc)", t));
         }
         var top = Ui.Stack(head);
-        if (j.Source == "OPEN") top.Children.Add(Ui.Hint("Nhập số dư từng tài khoản tại ngày trước khi bắt đầu dùng phần mềm. Công nợ 131 và 331 nhập riêng từng khách hàng, nhà cung cấp. Có thể dán từ Excel."));
+        if (j.Source == "OPEN") top.Children.Add(Ui.Hint("Nhập số dư từng tài khoản tại ngày trước khi bắt đầu dùng phần mềm. Công nợ 131 và 331 nhập riêng từng khách hàng, nhà cung cấp. Tài khoản 1112, 1122 cần ghi thêm loại tiền và số ngoại tệ. Có thể dán từ Excel."));
         if (readOnly) top.Children.Add(Ui.Hint("Bút toán này được lập tự động, chỉ xem. Muốn sửa, hãy mở chứng từ gốc."));
         var buttons = readOnly ? Ui.Row(Ui.Btn("Đóng", Close)) : Ui.Row(Ui.Btn("Lưu", Save, "Primary"), Ui.Btn("Đóng", Close));
         if (!readOnly) { var r = Ui.Row(Ui.Btn("Thêm dòng", Lines.AddRow), Ui.Btn("Xóa dòng đang chọn", Lines.DeleteCurrentRow)); r.Margin = new(0, 0, 0, 8); top.Children.Add(r); }

@@ -124,11 +124,12 @@ public class StockTests
         t.B.Db.BackupTo(file);
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={file};Pooling=False"))
         {
-            db.Open(); db.Execute("DROP VIEW stock_move; DROP TABLE stock_line; DROP TABLE stock_doc; DROP INDEX ix_il_product; ALTER TABLE invoice_line DROP COLUMN base_qty; ALTER TABLE invoice_line DROP COLUMN warehouse_id; ALTER TABLE product DROP COLUMN stocked; ALTER TABLE product DROP COLUMN conversions; ALTER TABLE product DROP COLUMN stock_account; DROP TABLE warehouse; PRAGMA user_version=1;");
+            db.Open(); foreach (var (tb, cols) in new[] { ("product", "name_en"), ("invoice", "currency rate fx_total contract_no incoterm port_loading port_discharge payment_terms vessel"), ("invoice_line", "fx_amount fx_vat"), ("cash", "currency rate fx_amount prepaid"), ("journal_line", "currency fx") }) foreach (var col in cols.Split(' ')) db.Execute($"ALTER TABLE {tb} DROP COLUMN {col}");
+            db.Execute("DROP INDEX ix_cash_invoice; DROP VIEW stock_move; DROP TABLE stock_line; DROP TABLE stock_doc; DROP INDEX ix_il_product; ALTER TABLE invoice_line DROP COLUMN base_qty; ALTER TABLE invoice_line DROP COLUMN warehouse_id; ALTER TABLE product DROP COLUMN stocked; ALTER TABLE product DROP COLUMN conversions; ALTER TABLE product DROP COLUMN stock_account; DROP TABLE warehouse; PRAGMA user_version=1;");
         }
         File.Copy(file, file + ".skt");
         using (var up = new Database(file)) { var b = new Books(up); Assert.Equal(1_100_000, b.Balance("131", D)); Assert.Single(b.GetInvoice(1).Lines); Assert.Empty(new Stock(b).Warehouses()); }
-        Assert.True(File.Exists(file + ".truoc-nang-cap-v2.skt"));
+        Assert.True(File.Exists(file + ".truoc-nang-cap-v3.skt"));
         t.B.Db.RestoreFrom(file + ".skt"); Assert.Empty(new Stock(t.B).Warehouses()); // an old backup restores into the new version
     }
 }

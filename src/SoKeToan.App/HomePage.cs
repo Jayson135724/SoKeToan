@@ -68,6 +68,10 @@ public class HomePage : PageBase
         chart.Show("Doanh thu", "Chi phí", months); var now = months[^1];
         side.Children.Clear(); side.Children.Add(Head($"Tháng {t:MM/yyyy}"));
         side.Children.Add(Line("Doanh thu", Ui.Money(now.inc) + " đ")); side.Children.Add(Line("Chi phí", Ui.Money(now.Item3) + " đ")); side.Children.Add(Line("Lợi nhuận", Ui.Money(now.inc - now.Item3) + " đ", true, now.inc < now.Item3));
+        foreach (var c in Fx.Currencies.Skip(1))
+        {
+            long fx = new[] { "1112", "1122" }.Sum(a => new ForeignBooks(b).Balance(a, c, t).fx); if (fx != 0) side.Children.Add(Line($"Tiền {c}", Fx.Text(fx, c), bad: fx < 0));
+        }
         var hand = new Stock(b).OnHand(t); var goods = b.Products().Where(p => p.Stocked).Select(p => (p, q: hand.Where(h => h.Key.product == p.Id).Sum(h => h.Value))).OrderByDescending(x => x.q).Take(4).ToList();
         if (goods.Count > 0)
         {

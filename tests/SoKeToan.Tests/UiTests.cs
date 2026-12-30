@@ -109,7 +109,7 @@ public class UiTests
         Assert.Equal([10_000_000L, 250_000L], w.Lines.Rows.Select(l => l.Amount)); Assert.Equal([1_000_000L, 25_000L], w.Lines.Rows.Select(l => l.VatAmount));
         w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[4]);
         Assert.Throws<UserError>(() => w.Lines.PasteText("12\tabc")); Assert.Equal(10, w.Lines.Rows[0].Qty); // refused as a whole
-        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[7]); w.Lines.PasteText("8%"); Assert.Equal(800_000, w.Lines.Rows[0].VatAmount);
+        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[8]); w.Lines.PasteText("8%"); Assert.Equal(800_000, w.Lines.Rows[0].VatAmount);
         var grid = (Panel)w.Content; foreach (var d in Find<DatePicker>(grid).Take(1)) d.SelectedDate = new DateTime(2027, 1, 5);
         answer(2); w.Save(false); Assert.Contains("8%", said.Single()); Assert.Equal(before, b.Invoices("S", new(2027, 1, 1), new(2027, 12, 31)).Count);
         answer(0); w.Save(false);
@@ -131,7 +131,7 @@ public class UiTests
         UiThread.Type("16.000"); UiThread.Press(Key.Enter); Assert.Equal(320_000, w.Lines.Rows[0].Amount); // Tab had moved on to the price
         At(0, 5); UiThread.Type("abc"); UiThread.Press(Key.Enter); Assert.Throws<UserError>(() => w.Save(false)); // bad entry is refused, not dropped
         UiThread.Press(Key.Escape); UiThread.Press(Key.Escape); Assert.Equal(16_000, w.Lines.Rows[0].Price);
-        At(0, 7); UiThread.Type("10"); UiThread.Press(Key.Enter); Assert.Equal((10, 32_000L), (w.Lines.Rows[0].VatRate, w.Lines.Rows[0].VatAmount));
+        At(0, 8); UiThread.Type("10"); UiThread.Press(Key.Enter); Assert.Equal((10, 32_000L), (w.Lines.Rows[0].VatRate, w.Lines.Rows[0].VatAmount));
         At(0, 3); UiThread.Type("tan"); UiThread.Press(Key.Enter); // unit without accents; the price follows the unit
         Assert.Equal(("Tấn", 16_000_000m, 320_000_000L, "20.000 kg (20 Tấn)"), (w.Lines.Rows[0].Unit, w.Lines.Rows[0].Price, w.Lines.Rows[0].Amount, w.Lines.Rows[0].BaseText));
         At(0, 4); UiThread.Type("2,5"); UiThread.Press(Key.Enter); UiThread.Shot(w, "k1");
@@ -147,6 +147,22 @@ public class UiTests
         answer(1); w.Save(false); Assert.Contains("lớn bất thường", said.Single()); said.Clear();
         w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[4]); w.Lines.PasteText("600"); w.Save(false); Assert.Contains("Không đủ hàng", said.Single()); Assert.Equal(n, b.Invoices("S", new(2000, 1, 1), new(2100, 1, 1)).Count);
         w.Lines.PasteText("25,5"); said.Clear(); w.Save(false); Assert.Empty(said); Assert.Equal(25_500_000, b.GetInvoice(b.Invoices("S", DateTime.Today, DateTime.Today)[0].Id).Lines[0].BaseQty);
+    });
+
+    [Fact]
+    public void ExportInvoiceAndCollectionInDollars() => UiThread.Run((b, said, answer) =>
+    {
+        var today = DateTime.Today; var c = b.Partners().Single(p => p.Code == "KH01"); var last = new ForeignBooks(b).LastRate("USD");
+        var w = UiThread.Open(new InvoiceWindow(b, "S")); w.PartnerBox.Value = c.Id; w.Lines.CurrentCell = new(w.Lines.Items[0], w.Lines.Columns[0]); w.Lines.PasteText("TAM5\tKho Cần Thơ\tGạo\tTấn\t10");
+        w.CurrencyBox.SelectedItem = "USD"; Assert.Equal((last, 0), (w.RateBox.Value, w.Lines.Rows[0].VatRate)); Assert.InRange(w.Lines.Rows[0].Price, 580, 600); // 15.500.000 đ a ton turned into dollars
+        w.Lines.CurrentCell = new(w.Lines.Rows[0], w.Lines.Columns[5]); w.Lines.PasteText("600"); Assert.Equal((600_000L, Fx.ToVnd(600_000, last)), (w.Lines.Rows[0].FxAmount, w.Lines.Rows[0].Amount)); UiThread.Shot(w, "u1");
+        w.RateBox.Value = 26.5m; answer(1); w.Save(false); Assert.Contains("Tỷ giá", said.Single()); said.Clear(); // 26,5 typed for 26.500
+        w.RateBox.Text = "26.500"; w.Save(false); Assert.Empty(said); var i = b.Invoices("S", today, today).Single(x => x.IsForeign && x.FxTotal == 600_000); Assert.Equal((159_000_000L, 600_000L), (i.Total, i.FxOutstanding));
+        var p = UiThread.Open(new CashWindow(b, "T", invoice: i)); Assert.Equal(("USD", 6_000m), (p.CurrencyBox.SelectedItem, p.Amount.Value)); p.RateBox.Text = "26.600"; p.RateBox.Read(); UiThread.Shot(p, "u2"); p.Save(false);
+        Assert.Equal(0, b.Invoices("S", today, today).Single(x => x.Id == i.Id).Outstanding); Assert.Empty(said);
+        var line = b.GetJournal(b.CashVouchers(today, today).Single(v => v.InvoiceId == i.Id).JournalId).Lines; Assert.Equal((600_000L, "515"), (line.Single(l => l.Account == "515").Credit, line[^1].Account)); // 6.000 x 100 đ
+        UiThread.Shot(UiThread.Open(new ExportWindow(b.GetInvoice(b.Invoices("S", new(2026, 1, 1), new(2026, 12, 31)).First(x => x.ContractNo != "").Id), b.Company)), "u3");
+        UiThread.Shot(UiThread.Open(new DepositWindow(b, new Invoice(), c.Id, "USD", today)), "u4"); var rv = UiThread.Open(new RevalueWindow(b)); UiThread.Shot(rv, "u5"); rv.Run(); Assert.Contains("đánh giá lại", said.Single());
     });
 
     [Fact]

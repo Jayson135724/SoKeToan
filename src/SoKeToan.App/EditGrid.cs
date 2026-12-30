@@ -216,6 +216,7 @@ public class EditGrid<T> : DataGrid where T : GridRow, new()
     }
     public void MustFinish() { if (!Finish()) throw new UserError("Có ô chưa nhập đúng (viền đỏ). Vui lòng sửa lại hoặc bấm Esc để bỏ."); }
 
+    public void ReadOnly(string header, bool on) { var c = Columns.First(c => (string)c.Header == header); c.IsReadOnly = on; c.CellStyle = FocusCell(on); }
     public void Show(string header, bool visible) => Columns.First(c => (string)c.Header == header).Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
     public void AddRow()

@@ -37,6 +37,8 @@ public class Product : GridRow
     public decimal SalePrice { get; set; }
     public decimal BuyPrice { get; set; }
     public int VatRate { get; set; } = 10;
+    /// <summary>Printed on English documents.</summary>
+    public string NameEn { get; set; } = "";
     public string RevenueAccount { get; set; } = "5111";
     /// <summary>Quantities are followed per warehouse.</summary>
     public bool Stocked { get; set; }
@@ -63,6 +65,22 @@ public class Invoice
     public long Vat { get; set; }
     public long Total { get; set; }
     public long JournalId { get; set; }
+    public string Currency { get; set; } = Fx.Vnd;
+    /// <summary>Đồng for one unit of the currency.</summary>
+    public decimal Rate { get; set; } = 1;
+    public long FxTotal { get; set; }
+    // Export details, printed on the commercial invoice
+    public string ContractNo { get; set; } = "";
+    public string Incoterm { get; set; } = "";
+    public string PortLoading { get; set; } = "";
+    public string PortDischarge { get; set; } = "";
+    public string PaymentTerms { get; set; } = "";
+    public string Vessel { get; set; } = "";
+    /// <summary>Deposit vouchers used by this invoice.</summary>
+    public List<long> DepositIds { get; set; } = [];
+    public bool IsForeign => Fx.Foreign(Currency);
+    public long FxOutstanding { get; set; }
+    public string FxText => IsForeign ? Fx.Text(FxTotal, Currency) : "";
     public List<InvoiceLine> Lines { get; set; } = [];
     // Filled by Books.Invoices
     public long Outstanding { get; set; }
@@ -79,6 +97,11 @@ public class InvoiceLine : GridRow
     public int VatRate { get; set; } = 10;
     public long Amount { get; set; }
     public long VatAmount { get; set; }
+    /// <summary>Line amount and tax in cents of the invoice currency; 0 for đồng invoices.</summary>
+    public long FxAmount { get; set; }
+    public long FxVat { get; set; }
+    /// <summary>Screen only: the amount in whole units.</summary>
+    public decimal FxValue { get => FxAmount / 100m; set => FxAmount = Fx.Cents(value); }
     public long? WarehouseId { get; set; }
     /// <summary>Quantity in thousandths of the stock unit; 0 when the product is not stocked.</summary>
     public long BaseQty { get; set; }
@@ -101,7 +124,15 @@ public class CashVoucher
     public long? InvoiceId { get; set; }
     public string Person { get; set; } = "";
     public string Reason { get; set; } = "";
+    /// <summary>Value in đồng at the voucher's own rate.</summary>
     public long Amount { get; set; }
+    public string Currency { get; set; } = Fx.Vnd;
+    public decimal Rate { get; set; } = 1;
+    public long FxAmount { get; set; }
+    /// <summary>A deposit set against the invoice, not a payment after it.</summary>
+    public bool Prepaid { get; set; }
+    public bool IsForeign => Fx.Foreign(Currency);
+    public string FxText => IsForeign ? Fx.Text(FxAmount, Currency) : "";
     public long JournalId { get; set; }
     public string PartnerName { get; set; } = "";
     public string KindName => Kind == Receipt ? "Thu" : "Chi";
@@ -120,7 +151,7 @@ public class Journal
     public string SourceName => Source switch
     {
         "SALE" => "Bán hàng", "PURCHASE" => "Mua hàng", "CASH" => "Thu chi",
-        "PAYROLL" => "Tiền lương", "COGS" => "Giá vốn", "CLOSE" => "Kết chuyển", "OPEN" => "Số dư đầu kỳ", _ => "Nhập tay",
+        "PAYROLL" => "Tiền lương", "COGS" => "Giá vốn", "FXREV" => "Đánh giá ngoại tệ", "CLOSE" => "Kết chuyển", "OPEN" => "Số dư đầu kỳ", _ => "Nhập tay",
     };
 }
 
@@ -130,6 +161,11 @@ public class JournalLine : GridRow
     public long? PartnerId { get; set; }
     public long Debit { get; set; }
     public long Credit { get; set; }
+    /// <summary>Set on foreign-currency lines; Fx is in cents, positive for debit.</summary>
+    public string Currency { get; set; } = "";
+    public long Fx { get; set; }
+    /// <summary>Screen only: amount without sign, which follows the debit or credit column.</summary>
+    public decimal FxValue { get => Math.Abs(Fx) / 100m; set => Fx = Core.Fx.Cents(Math.Abs(value)); }
     public string Note { get; set; } = "";
 }
 
@@ -230,6 +266,11 @@ public class Company
     public string Phone { get; set; } = "";
     public string BankAccount { get; set; } = "";
     public string BankName { get; set; } = "";
+    public string NameEn { get; set; } = "";
+    public string AddressEn { get; set; } = "";
+    public string FxBankAccount { get; set; } = "";
+    public string FxBankName { get; set; } = "";
+    public string Swift { get; set; } = "";
     public string Director { get; set; } = "";
     public string Accountant { get; set; } = "";
     public string Cashier { get; set; } = "";

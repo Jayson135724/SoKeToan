@@ -343,6 +343,36 @@ public class Reports(Books books)
         return r;
     }
 
+    // ---------- Foreign currency ----------
+
+    public Report ForeignLedger(string account, string currency, DateTime from, DateTime to)
+    {
+        var name = C.ExecuteScalar<string>("SELECT name FROM account WHERE code=@account", new { account });
+        var r = new Report { Title = "SỔ CHI TIẾT NGOẠI TỆ", Subtitle = $"Tài khoản {account} - {name} - {currency}\n{Period(from, to)}", Landscape = true, Note = "Số dư dương là dư Nợ. Không gồm bút toán đánh giá lại cuối kỳ." }
+            .Col("Ngày", ColKind.Date, 2).Col("Số chứng từ", ColKind.Text, 2.2).Col("Diễn giải", ColKind.Text, 5.5).Col("Nợ " + currency, ColKind.Number, 2.5).Col("Nợ VND", ColKind.Money, 2.9)
+            .Col("Có " + currency, ColKind.Number, 2.5).Col("Có VND", ColKind.Money, 2.9).Col("Dư " + currency, ColKind.Number, 2.6).Col("Dư VND", ColKind.Money, 3);
+        const string where = "l.account LIKE @account || '%' AND l.currency=@currency AND j.source<>'FXREV'";
+        var (fx, vnd) = C.QuerySingle<(long, long)>($"SELECT COALESCE(SUM(l.fx),0),COALESCE(SUM(l.debit-l.credit),0) FROM journal_line l JOIN journal j ON j.id=l.journal_id WHERE {where} AND j.date<@from", new { account, currency, from });
+        r.Rows.Add(new ReportRow([null, null, "Số dư đầu kỳ", null, null, null, null, fx / 100m, vnd], RowStyle.Bold));
+        foreach (var x in C.Query<(DateTime d, string n, string desc, long fx, long dr, long cr)>($"SELECT j.date,j.number,j.description,l.fx,l.debit,l.credit FROM journal_line l JOIN journal j ON j.id=l.journal_id WHERE {where} AND j.date BETWEEN @from AND @to ORDER BY j.date,j.id,l.id", new { account, currency, from, to }))
+        {
+            fx += x.fx; vnd += x.dr - x.cr;
+            r.Add(x.d, x.n, x.desc, x.fx > 0 ? x.fx / 100m : null, NullIfZero(x.dr), x.fx < 0 ? -x.fx / 100m : null, NullIfZero(x.cr), fx / 100m, vnd);
+        }
+        r.Rows.Add(new ReportRow([null, null, "Số dư cuối kỳ", null, null, null, null, fx / 100m, vnd], RowStyle.Bold));
+        return r;
+    }
+
+    public Report ForeignOpen(DateTime asOf)
+    {
+        var r = new Report { Title = "CÔNG NỢ NGOẠI TỆ THEO HÓA ĐƠN", Subtitle = $"Đến ngày {asOf:dd/MM/yyyy}", Landscape = true }
+            .Col("Loại", ColKind.Text, 1.8).Col("Số", ColKind.Text, 2).Col("Đối tượng", ColKind.Text, 5).Col("Ngày", ColKind.Date, 2).Col("Hạn", ColKind.Date, 2).Col("Tiền", ColKind.Center, 1.3).Col("Tổng hóa đơn", ColKind.Number, 2.6)
+            .Col("Đã trả, đã cọc", ColKind.Number, 2.6).Col("Còn lại", ColKind.Number, 2.6).Col("Tỷ giá ghi sổ", ColKind.Number, 2).Col("Còn lại (VND)", ColKind.Money, 3);
+        foreach (var o in new ForeignBooks(books).Open(asOf))
+            r.Add(o.kind == Invoice.Sale ? "Phải thu" : "Phải trả", o.number, o.name, o.date, o.due, o.currency, o.fx / 100m, o.paidFx / 100m, o.leftFx / 100m, o.rate, o.leftVnd);
+        return r;
+    }
+
     // ---------- Stock ----------
 
     static decimal Q(long stock) => (decimal)stock / Units.Scale;

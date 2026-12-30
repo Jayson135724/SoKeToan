@@ -8,7 +8,7 @@ namespace SoKeToan.Core;
 /// <summary>Owns the SQLite file: schema, first-run data, backup and restore.</summary>
 public sealed class Database : IDisposable
 {
-    const int Version = 2;
+    const int Version = 3;
     public SqliteConnection Conn { get; }
     public string Path { get; }
 
@@ -72,12 +72,13 @@ public sealed class Database : IDisposable
             Conn.Execute("PRAGMA user_version = 1", transaction: tx);
             tx.Commit();
         }
-        if (v < 2)
+        // Real books: keep a copy from before a change of format.
+        if (v > 0 && v < Version) BackupTo($"{Path}.truoc-nang-cap-v{Version}.skt");
+        foreach (var (to, sql) in new[] { (2, StockSchema), (3, CurrencySchema) })
         {
-            // Real books: keep a copy from before the change of format.
-            if (v == 1) BackupTo(Path + ".truoc-nang-cap-v2.skt");
+            if (v >= to) continue;
             using var tx = Conn.BeginTransaction();
-            Conn.Execute(StockSchema + "PRAGMA user_version = 2;", transaction: tx);
+            Conn.Execute($"{sql}\nPRAGMA user_version = {to};", transaction: tx);
             tx.Commit();
         }
     }
@@ -112,6 +113,28 @@ public sealed class Database : IDisposable
     }
 
     public void Dispose() => Conn.Dispose();
+
+    const string CurrencySchema = """
+        ALTER TABLE product ADD COLUMN name_en TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice ADD COLUMN currency TEXT NOT NULL DEFAULT 'VND';
+        ALTER TABLE invoice ADD COLUMN rate TEXT NOT NULL DEFAULT '1';
+        ALTER TABLE invoice ADD COLUMN fx_total INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE invoice ADD COLUMN contract_no TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice ADD COLUMN incoterm TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice ADD COLUMN port_loading TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice ADD COLUMN port_discharge TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice ADD COLUMN payment_terms TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice ADD COLUMN vessel TEXT NOT NULL DEFAULT '';
+        ALTER TABLE invoice_line ADD COLUMN fx_amount INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE invoice_line ADD COLUMN fx_vat INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE cash ADD COLUMN currency TEXT NOT NULL DEFAULT 'VND';
+        ALTER TABLE cash ADD COLUMN rate TEXT NOT NULL DEFAULT '1';
+        ALTER TABLE cash ADD COLUMN fx_amount INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE cash ADD COLUMN prepaid INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE journal_line ADD COLUMN currency TEXT NOT NULL DEFAULT '';
+        ALTER TABLE journal_line ADD COLUMN fx INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX ix_cash_invoice ON cash(invoice_id);
+        """;
 
     const string StockSchema = """
         CREATE TABLE warehouse(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL,

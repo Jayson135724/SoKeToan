@@ -347,14 +347,14 @@ public class FileTests
         yield return r.ProfitAndLoss(a, z); yield return r.BalanceSheet(a, z); yield return r.TrialBalance(a, z); yield return r.GeneralJournal(a, z);
         yield return r.Ledger("111", a, z); yield return r.PartnerStatement(b.Partners().First(p => p.IsCustomer).Id, a, z);
         yield return r.Aging("S", z); yield return r.Aging("P", z); yield return r.VatList("S", a, z); yield return r.VatList("P", a, z);
-        yield return r.VatSummary(a, z); yield return r.PayrollTable(b.GetPayroll("2026-11"));
+        yield return r.VatSummary(a, z); yield return r.ForeignOpen(z); yield return r.ForeignLedger("1122", "USD", a, z); yield return r.StockMovement(a, z); yield return r.StockOnHand(z); yield return r.PayrollTable(b.GetPayroll("2026-11"));
     }
 
     internal static void CheckReports(int half)
     {
         using var t = new TempBooks(sample: new(2026, 12, 31)); int n = 0, formulas = 0;
-        var all = All(new Reports(t.B), t.B).ToList(); Assert.Equal(12, all.Count);
-        foreach (var rep in all.Skip(half * 6).Take(6))
+        var all = All(new Reports(t.B), t.B).ToList(); Assert.Equal(16, all.Count);
+        foreach (var rep in all.Skip(half * 8).Take(8))
         {
             var x = Path.Combine(t.Dir, $"r{n}.xlsx"); ExcelFiles.Save(rep, t.B.Company, x);
             var pdf = Path.Combine(t.Dir, $"r{n++}.pdf"); PdfFiles.Save(rep, t.B.Company, pdf);
@@ -364,7 +364,7 @@ public class FileTests
                 for (int c = 0; c < rep.Columns.Count; c++)
                     if (ws.Cell(8 + i, c + 1) is { HasFormula: true } cell) { formulas++; Assert.Equal((double)(long)rep.Rows[i].Cells[c]!, cell.Value.GetNumber()); }
         }
-        Assert.Equal(6, n); Assert.True(formulas > 15, $"{formulas}");
+        Assert.Equal(8, n); Assert.True(formulas > 15, $"{formulas}");
     }
 
     [Fact]
@@ -389,10 +389,11 @@ public class FileTests
         PdfFiles.SaveInvoice(i, t.B.Partners().Single(p => p.Id == i.PartnerId), co, Path.Combine(t.Dir, "i.pdf"));
         PdfFiles.SaveVoucher(t.B.CashVouchers(new(2026, 1, 1), new(2026, 12, 31))[0], "", co, Path.Combine(t.Dir, "v.pdf"));
         PdfFiles.SavePayslips(t.B.GetPayroll("2026-11"), t.B.ParamsFor("2026-11"), co, Path.Combine(t.Dir, "p.pdf"));
+        var ex = t.B.GetInvoice(t.B.Invoices("S", new(2026, 1, 1), new(2026, 12, 31)).First(x => x.IsForeign).Id); PdfFiles.SaveCommercialInvoice(ex, t.B.Partners().Single(p => p.Id == ex.PartnerId), t.B.Products().ToDictionary(p => p.Id), co, Path.Combine(t.Dir, "c.pdf"));
         if (Environment.GetEnvironmentVariable("SKT_KEEP") is { } keep)
         {
             Directory.CreateDirectory(keep); int n = 0;
-            foreach (var f in new[] { "i", "v", "p" }) File.Copy(Path.Combine(t.Dir, f + ".pdf"), Path.Combine(keep, f + ".pdf"), true);
+            foreach (var f in new[] { "i", "v", "p", "c" }) File.Copy(Path.Combine(t.Dir, f + ".pdf"), Path.Combine(keep, f + ".pdf"), true);
             foreach (var r in All(new Reports(t.B), t.B)) { PdfFiles.Save(r, co, Path.Combine(keep, $"r{n}.pdf")); ExcelFiles.Save(r, co, Path.Combine(keep, $"r{n++}.xlsx")); }
         }
     }

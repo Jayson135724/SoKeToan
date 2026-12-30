@@ -37,6 +37,17 @@
 - Cuối tháng bấm Tính giá vốn. Phần mềm tính bình quân gia quyền cả tháng và tự lập bút toán. Có hóa đơn nhập trễ thì bấm lại.
 - Viết 25,5 tấn bằng dấu phẩy. Viết 25.500 nghĩa là hai mươi lăm nghìn năm trăm.
 
+## Bán hàng bằng ngoại tệ
+1. Vào Cài đặt, thẻ Thông tin đơn vị, điền tên, địa chỉ tiếng Anh, tài khoản ngoại tệ và mã SWIFT.
+2. Khi lập hóa đơn, chọn Loại tiền (USD, EUR...) và nhập tỷ giá ngày xuất hóa đơn. Thuế suất tự về 0%.
+3. Bấm Thông tin xuất khẩu để ghi hợp đồng, cảng, tàu, điều kiện giao hàng. Lưu và in sẽ ra Commercial Invoice tiếng Anh.
+- Khách đặt cọc trước: lập phiếu thu bằng USD, để trống ô hóa đơn. Khi lập hóa đơn, bấm Tiền cọc đã nhận và đánh dấu khoản cọc. Phần đã cọc được ghi theo tỷ giá ngày nhận cọc.
+- Khi khách trả tiền: chọn hóa đơn, bấm Thu tiền, nhập tỷ giá ngày nhận. Lãi, lỗ tỷ giá tự ghi vào 515 hoặc 635.
+- Bán USD cho ngân hàng: lập phiếu chi từ tài khoản 1122, loại tiền USD, tài khoản đối ứng 1121. Tỷ giá xuất tính theo bình quân di động.
+- Cuối năm: vào Thu chi, bấm Đánh giá lại ngoại tệ, làm trước khi Kết chuyển cuối năm.
+- Công nợ ngoại tệ có từ trước khi dùng phần mềm nhập ở Số dư đầu kỳ. Khi thu các khoản này, hãy ghi bằng bút toán trong Nhật ký chung.
+- Hỏi kế toán trưởng công ty dùng tỷ giá nào của ngân hàng, rồi dùng thống nhất.
+
 ## Tiền lương
 1. Chọn tháng, nhập ngày công, thưởng và khoản trừ khác.
 2. Bấm Ghi sổ. Phần mềm tự lập bút toán lương, bảo hiểm và thuế TNCN.

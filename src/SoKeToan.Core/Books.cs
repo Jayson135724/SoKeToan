@@ -108,7 +108,7 @@ public class Books(Database db)
                 AND EXISTS(SELECT 1 FROM journal_line l WHERE l.account = a.code)
                 """, transaction: tx);
             if (bad != null) throw new UserError($"Tài khoản {bad} đã có phát sinh nên không thể mở thêm tài khoản con.");
-            foreach (var need in new[] { "1111", "1121", "131", "1331", "331", "33311", "3335", "334", "3382", "3383", "3384", "3385", "4212", "911" })
+            foreach (var need in new[] { "1111", "1121", "131", "1331", "331", "33311", "3335", "334", "3382", "3383", "3384", "3385", "4212", "911", "413", "515", "635" })
                 if (!C.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM account WHERE code=@need) AND NOT EXISTS(SELECT 1 FROM account WHERE code LIKE @need || '_%')", new { need }, tx))
                     throw new UserError($"Tài khoản {need} được phần mềm dùng để hạch toán tự động, không thể xóa hoặc mở tài khoản con.");
             return 0;
@@ -147,8 +147,8 @@ public class Books(Database db)
                 && C.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM stock_move WHERE product_id=@Id)", old))
                 throw new UserError($"\"{old.Name}\" đã có phát sinh kho nên không thể đổi đơn vị tính, tài khoản kho hoặc bỏ theo dõi kho.");
         SaveList("product", all, p => p.Id, (p, id) => p.Id = id, p => p.Name,
-            "code=@Code,name=@Name,unit=@Unit,sale_price=@SalePrice,buy_price=@BuyPrice,vat_rate=@VatRate,revenue_account=@RevenueAccount,stocked=@Stocked,conversions=@Conversions,stock_account=@StockAccount",
-            "INSERT INTO product(code,name,unit,sale_price,buy_price,vat_rate,revenue_account,stocked,conversions,stock_account) VALUES(@Code,@Name,@Unit,@SalePrice,@BuyPrice,@VatRate,@RevenueAccount,@Stocked,@Conversions,@StockAccount)");
+            "code=@Code,name=@Name,unit=@Unit,sale_price=@SalePrice,buy_price=@BuyPrice,vat_rate=@VatRate,revenue_account=@RevenueAccount,stocked=@Stocked,conversions=@Conversions,stock_account=@StockAccount,name_en=@NameEn",
+            "INSERT INTO product(code,name,unit,sale_price,buy_price,vat_rate,revenue_account,stocked,conversions,stock_account,name_en) VALUES(@Code,@Name,@Unit,@SalePrice,@BuyPrice,@VatRate,@RevenueAccount,@Stocked,@Conversions,@StockAccount,@NameEn)");
     }
 
     public List<Employee> Employees() => C.Query<Employee>("SELECT * FROM employee ORDER BY code").AsList();
@@ -227,8 +227,10 @@ public class Books(Database db)
             """, new { kind, from, to }).AsList();
         var now = today ?? DateTime.Today;
         var open = OpenItems(kind, DateTime.MaxValue.Date).items.Where(o => o.InvoiceId != null).ToDictionary(o => o.InvoiceId!.Value, o => o.Open);
+        var fxPaid = C.Query<(long i, long fx)>("SELECT invoice_id,SUM(fx_amount) FROM cash WHERE invoice_id IS NOT NULL AND currency<>'VND' GROUP BY invoice_id").ToDictionary(x => x.i, x => x.fx);
         foreach (var i in list)
         {
+            i.FxOutstanding = i.FxTotal - fxPaid.GetValueOrDefault(i.Id);
             i.Outstanding = open.GetValueOrDefault(i.Id);
             i.Status = i.Outstanding <= 0 ? "Đã thanh toán" : i.DueDate < now ? "Quá hạn"
                 : i.Outstanding < i.Total ? "Trả một phần" : "Chưa thanh toán";
@@ -240,6 +242,7 @@ public class Books(Database db)
     {
         var i = C.QuerySingle<Invoice>("SELECT i.*, p.name partner_name FROM invoice i JOIN partner p ON p.id=i.partner_id WHERE i.id=@id", new { id });
         i.Lines = C.Query<InvoiceLine>("SELECT * FROM invoice_line WHERE invoice_id=@id ORDER BY id", new { id }).AsList();
+        i.DepositIds = C.Query<long>("SELECT id FROM cash WHERE invoice_id=@id AND prepaid=1", new { id }).AsList();
         return i;
     }
 
@@ -250,6 +253,31 @@ public class Books(Database db)
         if (i.PartnerId == 0) throw new UserError(sale ? "Vui lòng chọn khách hàng." : "Vui lòng chọn nhà cung cấp.");
         if (i.Lines.Count == 0) throw new UserError("Hóa đơn cần ít nhất một dòng hàng hóa, dịch vụ.");
         if (i.DueDate < i.Date) throw new UserError("Hạn thanh toán không được trước ngày hóa đơn.");
+        if (!Fx.Currencies.Contains(i.Currency)) throw new UserError($"Loại tiền {i.Currency} chưa được hỗ trợ.");
+        var deposits = new List<CashVoucher>();
+        if (i.IsForeign)
+        {
+            if (i.Rate <= 0) throw new UserError($"Vui lòng nhập tỷ giá {i.Currency}.");
+            foreach (var l in i.Lines) Fx.ComputeFromAmount(l, i.Rate);
+            i.FxTotal = i.Lines.Sum(l => l.FxAmount + l.FxVat);
+            if (i.FxTotal <= 0) throw new UserError("Tổng tiền hóa đơn phải lớn hơn 0.");
+            if (i.DepositIds.Count > 0) deposits = new ForeignBooks(this).Deposits(i.Kind, i.PartnerId, i.Currency, i.Date, i.Id).Where(d => i.DepositIds.Contains(d.Id)).ToList();
+            if (deposits.Count != i.DepositIds.Count) throw new UserError("Tiền cọc đã chọn không khớp khách hàng, loại tiền hoặc ngày hóa đơn. Vui lòng chọn lại.");
+            long dep = deposits.Sum(d => d.FxAmount);
+            if (dep > i.FxTotal) throw new UserError($"Tiền cọc {Fx.Text(dep, i.Currency)} lớn hơn hóa đơn {Fx.Text(i.FxTotal, i.Currency)}. Hãy tách phiếu cọc thành hai phiếu.");
+            // The part covered by deposits is recorded at the rate of the day each deposit came in, the rest at the invoice rate.
+            long total = deposits.Sum(d => d.Amount) + Fx.ToVnd(i.FxTotal - dep, i.Rate), done = 0;
+            foreach (var l in i.Lines)
+            {
+                l.Amount = Fx.Share(total, done + l.FxAmount, done, i.FxTotal); done += l.FxAmount;
+                l.VatAmount = Fx.Share(total, done + l.FxVat, done, i.FxTotal); done += l.FxVat;
+            }
+        }
+        else
+        {
+            (i.Rate, i.FxTotal) = (1, 0); i.DepositIds = [];
+            foreach (var l in i.Lines) l.FxAmount = l.FxVat = 0;
+        }
         int n = 0; var products = Products().ToDictionary(p => p.Id);
         foreach (var l in i.Lines)
         {
@@ -279,6 +307,10 @@ public class Books(Database db)
             if (old != null)
             {
                 long paid = C.ExecuteScalar<long>("SELECT COALESCE(SUM(amount),0) FROM cash WHERE invoice_id=@Id", i, tx);
+                if (paid > 0 && old.Currency != i.Currency) throw new UserError("Hóa đơn đã có phiếu thu/chi nên không thể đổi loại tiền.");
+                long paidFx = C.ExecuteScalar<long>("SELECT COALESCE(SUM(fx_amount),0) FROM cash WHERE invoice_id=@Id AND prepaid=0", i, tx) + deposits.Sum(d => d.FxAmount);
+                if (i.IsForeign && paidFx > i.FxTotal) throw new UserError($"Hóa đơn đã thanh toán {Fx.Text(paidFx, i.Currency)}, tổng tiền mới không được nhỏ hơn số này.");
+                if (i.IsForeign) paid = Math.Min(paid, i.Total); // checked in the invoice currency above
                 if (paid > 0 && old.PartnerId != i.PartnerId) throw new UserError("Hóa đơn đã có phiếu thu/chi nên không thể đổi khách hàng/nhà cung cấp.");
                 if (paid > i.Total) throw new UserError($"Hóa đơn đã thanh toán {paid:#,##0} đ, tổng tiền mới không được nhỏ hơn số này.");
             }
@@ -301,26 +333,40 @@ public class Books(Database db)
                 if (fixedAsset != 0) post.Add(("1332", null, fixedAsset));
             }
             j.Lines = post.Where(p => p.amount != 0).Select(p => new JournalLine
-            { Account = p.acc, PartnerId = p.partner, Debit = Math.Max(p.amount, 0), Credit = Math.Max(-p.amount, 0) }).ToList();
+            {
+                Account = p.acc, PartnerId = p.partner, Debit = Math.Max(p.amount, 0), Credit = Math.Max(-p.amount, 0),
+                Currency = i.IsForeign && p.partner != null ? i.Currency : "", Fx = p.partner != null ? Math.Sign(p.amount) * i.FxTotal : 0,
+            }).ToList();
             long jid = WriteJournal(j, tx);
 
-            var row = new { i.Id, i.Kind, j.Number, i.EInvoiceNo, i.Date, i.DueDate, i.PartnerId, i.Note, i.VatDeductible, i.Subtotal, i.Vat, i.Total, JournalId = jid };
+            var row = new { i.Id, i.Kind, j.Number, i.EInvoiceNo, i.Date, i.DueDate, i.PartnerId, i.Note, i.VatDeductible, i.Subtotal, i.Vat, i.Total, JournalId = jid, i.Currency, i.Rate, i.FxTotal, i.ContractNo, i.Incoterm, i.PortLoading, i.PortDischarge, i.PaymentTerms, i.Vessel };
             long id = i.Id;
             if (id == 0)
                 id = C.ExecuteScalar<long>("""
-                    INSERT INTO invoice(kind,number,e_invoice_no,date,due_date,partner_id,note,vat_deductible,subtotal,vat,total,journal_id)
-                    VALUES(@Kind,@Number,@EInvoiceNo,@Date,@DueDate,@PartnerId,@Note,@VatDeductible,@Subtotal,@Vat,@Total,@JournalId) RETURNING id
+                    INSERT INTO invoice(kind,number,e_invoice_no,date,due_date,partner_id,note,vat_deductible,subtotal,vat,total,journal_id,
+                    currency,rate,fx_total,contract_no,incoterm,port_loading,port_discharge,payment_terms,vessel)
+                    VALUES(@Kind,@Number,@EInvoiceNo,@Date,@DueDate,@PartnerId,@Note,@VatDeductible,@Subtotal,@Vat,@Total,@JournalId,
+                    @Currency,@Rate,@FxTotal,@ContractNo,@Incoterm,@PortLoading,@PortDischarge,@PaymentTerms,@Vessel) RETURNING id
                     """, row, tx);
             else
                 C.Execute("""
                     UPDATE invoice SET number=@Number,e_invoice_no=@EInvoiceNo,date=@Date,due_date=@DueDate,partner_id=@PartnerId,note=@Note,
-                    vat_deductible=@VatDeductible,subtotal=@Subtotal,vat=@Vat,total=@Total WHERE id=@Id; DELETE FROM invoice_line WHERE invoice_id=@Id;
+                    vat_deductible=@VatDeductible,subtotal=@Subtotal,vat=@Vat,total=@Total,
+                    currency=@Currency,rate=@Rate,fx_total=@FxTotal,contract_no=@ContractNo,incoterm=@Incoterm,port_loading=@PortLoading,port_discharge=@PortDischarge,
+                    payment_terms=@PaymentTerms,vessel=@Vessel WHERE id=@Id; DELETE FROM invoice_line WHERE invoice_id=@Id;
                     """, row, tx);
             foreach (var l in i.Lines)
                 C.Execute("""
-                    INSERT INTO invoice_line(invoice_id,product_id,description,unit,qty,price,vat_rate,amount,vat_amount,account,warehouse_id,base_qty)
-                    VALUES(@id,@ProductId,@Description,@Unit,@Qty,@Price,@VatRate,@Amount,@VatAmount,@Account,@WarehouseId,@BaseQty)
-                    """, new { id, l.ProductId, l.Description, l.Unit, l.Qty, l.Price, l.VatRate, l.Amount, l.VatAmount, l.Account, l.WarehouseId, l.BaseQty }, tx);
+                    INSERT INTO invoice_line(invoice_id,product_id,description,unit,qty,price,vat_rate,amount,vat_amount,account,warehouse_id,base_qty,fx_amount,fx_vat)
+                    VALUES(@id,@ProductId,@Description,@Unit,@Qty,@Price,@VatRate,@Amount,@VatAmount,@Account,@WarehouseId,@BaseQty,@FxAmount,@FxVat)
+                    """, new { id, l.ProductId, l.Description, l.Unit, l.Qty, l.Price, l.VatRate, l.Amount, l.VatAmount, l.Account, l.WarehouseId, l.BaseQty, l.FxAmount, l.FxVat }, tx);
+            if (i.IsForeign || old?.IsForeign == true)
+            {
+                C.Execute("UPDATE cash SET invoice_id=NULL,prepaid=0 WHERE invoice_id=@id AND prepaid=1", new { id }, tx);
+                C.Execute("UPDATE cash SET invoice_id=@id,prepaid=1 WHERE id=@d", deposits.Select(d => new { id, d = d.Id }), tx);
+                if (C.ExecuteScalar<string>("SELECT MIN(date) FROM cash WHERE invoice_id=@id AND prepaid=0", new { id }, tx) is { } first)
+                    new ForeignBooks(this).Reflow(DateTime.ParseExact(first, "yyyy-MM-dd", null), tx); // the rate at which payments clear may have changed
+            }
             return (id, jid, j.Number);
         });
     }
@@ -329,8 +375,9 @@ public class Books(Database db)
     {
         var i = C.QuerySingle<Invoice>("SELECT * FROM invoice WHERE id=@id", new { id }, tx);
         CheckOpen(i.Date, tx);
-        if (C.QueryFirstOrDefault<string>("SELECT number FROM cash WHERE invoice_id=@id", new { id }, tx) is { } v)
+        if (C.QueryFirstOrDefault<string>("SELECT number FROM cash WHERE invoice_id=@id AND prepaid=0", new { id }, tx) is { } v)
             throw new UserError($"Hóa đơn này đã có phiếu thu/chi {v}. Vui lòng xóa phiếu đó trước.");
+        C.Execute("UPDATE cash SET invoice_id=NULL,prepaid=0 WHERE invoice_id=@id", new { id }, tx); // deposits become available again
         C.Execute("DELETE FROM invoice WHERE id=@Id; DELETE FROM journal WHERE id=@JournalId;", i, tx);
         return 0;
     });
@@ -345,6 +392,18 @@ public class Books(Database db)
     public void SaveCash(CashVoucher v)
     {
         bool receipt = v.Kind == CashVoucher.Receipt;
+        if (!Fx.Currencies.Contains(v.Currency)) throw new UserError($"Loại tiền {v.Currency} chưa được hỗ trợ.");
+        if (v.IsForeign)
+        {
+            if (v.Rate <= 0) throw new UserError($"Vui lòng nhập tỷ giá {v.Currency}.");
+            if (v.FxAmount <= 0) throw new UserError("Số tiền phải lớn hơn 0.");
+            v.Amount = Fx.ToVnd(v.FxAmount, v.Rate);
+        }
+        else
+        {
+            (v.Rate, v.FxAmount) = (1, 0);
+            if (Fx.ForeignAccount(v.MoneyAccount) || Fx.ForeignAccount(v.ContraAccount)) throw new UserError("Tài khoản ngoại tệ (1112, 1122) cần chọn loại tiền, ví dụ USD.");
+        }
         if (v.Amount <= 0) throw new UserError("Số tiền phải lớn hơn 0.");
         if (!v.MoneyAccount.StartsWith("11")) throw new UserError("Vui lòng chọn tài khoản tiền mặt hoặc ngân hàng.");
         Posting(v.MoneyAccount, "tài khoản tiền");
@@ -355,12 +414,19 @@ public class Books(Database db)
         {
             var old = v.Id == 0 ? null : C.QuerySingle<CashVoucher>("SELECT * FROM cash WHERE id=@Id", v, tx);
             CheckOpen(v.Date, tx); if (old != null) CheckOpen(old.Date, tx);
+            if (old?.Prepaid == true) throw new UserError($"Phiếu này là tiền cọc của hóa đơn {C.ExecuteScalar<string>("SELECT number FROM invoice WHERE id=@InvoiceId", old, tx)}. Mở hóa đơn đó và bỏ chọn tiền cọc trước khi sửa.");
             if (v.InvoiceId != null)
             {
                 var i = C.QuerySingle<Invoice>("SELECT * FROM invoice WHERE id=@InvoiceId", v, tx);
                 if ((i.Kind == Invoice.Sale) != receipt || v.ContraAccount != (receipt ? "131" : "331") || i.PartnerId != v.PartnerId)
                     throw new UserError("Phiếu không khớp với hóa đơn đã chọn (sai đối tượng hoặc tài khoản đối ứng).");
-                long left = i.Total - C.ExecuteScalar<long>("SELECT COALESCE(SUM(amount),0) FROM cash WHERE invoice_id=@InvoiceId AND id<>@Id", v, tx);
+                if (i.Currency != v.Currency) throw new UserError($"Hóa đơn {i.Number} lập bằng {i.Currency}, vui lòng chọn cùng loại tiền trên phiếu.");
+                if (i.IsForeign)
+                {
+                    long leftFx = i.FxTotal - C.ExecuteScalar<long>("SELECT COALESCE(SUM(fx_amount),0) FROM cash WHERE invoice_id=@InvoiceId AND id<>@Id", v, tx);
+                    if (v.FxAmount > leftFx) throw new UserError($"Hóa đơn {i.Number} chỉ còn {Fx.Text(leftFx, i.Currency)}. Phần trả dư xin lập phiếu riêng không gắn hóa đơn.");
+                }
+                long left = i.IsForeign ? long.MaxValue : i.Total - C.ExecuteScalar<long>("SELECT COALESCE(SUM(amount),0) FROM cash WHERE invoice_id=@InvoiceId AND id<>@Id", v, tx);
                 if (v.Amount > left) throw new UserError($"Hóa đơn {i.Number} chỉ còn {left:#,##0} đ. Phần trả dư xin lập phiếu riêng không gắn hóa đơn.");
             }
             var j = new Journal
@@ -375,18 +441,19 @@ public class Books(Database db)
             };
             if (receipt == false) j.Lines.Reverse(); // debit first
             long jid = WriteJournal(j, tx);
-            var row = new { v.Id, v.Kind, j.Number, v.Date, v.MoneyAccount, v.ContraAccount, v.PartnerId, v.InvoiceId, v.Person, v.Reason, v.Amount, JournalId = jid };
+            var row = new { v.Id, v.Kind, j.Number, v.Date, v.MoneyAccount, v.ContraAccount, v.PartnerId, v.InvoiceId, v.Person, v.Reason, v.Amount, JournalId = jid, v.Currency, v.Rate, v.FxAmount };
             long id = v.Id;
             if (id == 0)
                 id = C.ExecuteScalar<long>("""
-                    INSERT INTO cash(kind,number,date,money_account,contra_account,partner_id,invoice_id,person,reason,amount,journal_id)
-                    VALUES(@Kind,@Number,@Date,@MoneyAccount,@ContraAccount,@PartnerId,@InvoiceId,@Person,@Reason,@Amount,@JournalId) RETURNING id
+                    INSERT INTO cash(kind,number,date,money_account,contra_account,partner_id,invoice_id,person,reason,amount,journal_id,currency,rate,fx_amount)
+                    VALUES(@Kind,@Number,@Date,@MoneyAccount,@ContraAccount,@PartnerId,@InvoiceId,@Person,@Reason,@Amount,@JournalId,@Currency,@Rate,@FxAmount) RETURNING id
                     """, row, tx);
             else
                 C.Execute("""
                     UPDATE cash SET number=@Number,date=@Date,money_account=@MoneyAccount,contra_account=@ContraAccount,partner_id=@PartnerId,
-                    invoice_id=@InvoiceId,person=@Person,reason=@Reason,amount=@Amount WHERE id=@Id
+                    invoice_id=@InvoiceId,person=@Person,reason=@Reason,amount=@Amount,currency=@Currency,rate=@Rate,fx_amount=@FxAmount WHERE id=@Id
                     """, row, tx);
+            if (v.IsForeign || old?.IsForeign == true) new ForeignBooks(this).Reflow(old != null && old.Date < v.Date ? old.Date : v.Date, tx);
             return (id, jid, j.Number);
         });
     }
@@ -395,7 +462,9 @@ public class Books(Database db)
     {
         var v = C.QuerySingle<CashVoucher>("SELECT * FROM cash WHERE id=@id", new { id }, tx);
         CheckOpen(v.Date, tx);
+        if (v.Prepaid) throw new UserError("Phiếu này là tiền cọc của một hóa đơn. Mở hóa đơn đó và bỏ chọn tiền cọc trước khi xóa.");
         C.Execute("DELETE FROM cash WHERE id=@Id; DELETE FROM journal WHERE id=@JournalId;", v, tx);
+        if (v.IsForeign) new ForeignBooks(this).Reflow(v.Date, tx);
         return 0;
     });
 
@@ -422,23 +491,45 @@ public class Books(Database db)
         if (j.Source == "MANUAL" && string.IsNullOrWhiteSpace(j.Description)) throw new UserError("Vui lòng nhập diễn giải.");
         (j.Id, j.Number) = InTx(tx =>
         {
-            CheckOpen(j.Date, tx);
+            CheckOpen(j.Date, tx); var from = j.Date; bool foreign = j.Lines.Any(l => l.Currency != "");
+            if (j.Id != 0)
+            {
+                foreign |= C.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM journal_line WHERE journal_id=@Id AND currency<>'')", j, tx);
+                var was = C.ExecuteScalar<DateTime>("SELECT date FROM journal WHERE id=@Id", j, tx); if (was < from) from = was;
+            }
+            int k = 0;
+            foreach (var l in j.Lines)
+            {
+                k++; l.Currency ??= ""; if (l.Currency == Fx.Vnd) l.Currency = "";
+                if (l.Currency == "" && Fx.ForeignAccount(l.Account)) throw new UserError($"Dòng {k}: tài khoản {l.Account} cần chọn loại tiền và nhập số ngoại tệ.");
+                if (l.Currency != "" && !Fx.ForeignAccount(l.Account) && !NeedsPartner(l.Account)) throw new UserError($"Dòng {k}: chỉ tài khoản 1112, 1122, 131, 331 mới ghi ngoại tệ.");
+                if (l.Currency != "" && l.Fx == 0) throw new UserError($"Dòng {k}: chưa nhập số ngoại tệ.");
+                l.Fx = l.Currency == "" ? 0 : l.Debit > 0 ? Math.Abs(l.Fx) : -Math.Abs(l.Fx);
+            }
             if (j.Id != 0) CheckOpen(C.ExecuteScalar<DateTime>("SELECT date FROM journal WHERE id=@Id", j, tx), tx);
             var copy = new Journal
             {
                 Id = j.Id, Date = j.Date, Description = j.Description, Source = j.Source, Lines = j.Lines,
                 Number = j.Number != "" ? j.Number : j.Source == "OPEN" ? "SDDK" : NextNumber("CT", tx),
             };
-            return (WriteJournal(copy, tx), copy.Number);
+            long id = WriteJournal(copy, tx);
+            if (foreign) new ForeignBooks(this).Reflow(from, tx);
+            return (id, copy.Number);
         });
     }
 
     public void DeleteJournal(long id) => InTx(tx =>
     {
         var j = C.QuerySingle<Journal>("SELECT * FROM journal WHERE id=@id", new { id }, tx);
-        if (j.Source is not ("MANUAL" or "OPEN" or "CLOSE" or "COGS")) throw new UserError("Bút toán này sinh từ chứng từ khác. Vui lòng xóa chứng từ gốc.");
+        if (j.Source is not ("MANUAL" or "OPEN" or "CLOSE" or "COGS" or "FXREV")) throw new UserError("Bút toán này sinh từ chứng từ khác. Vui lòng xóa chứng từ gốc.");
         CheckOpen(j.Date, tx);
+        if (j.Source == "FXREV")
+        {   // The entry and its reversal belong together.
+            var day = DateTime.ParseExact(j.Number[^8..], "yyyyMMdd", null); CheckOpen(day, tx); new ForeignBooks(this).Remove(day, tx); return 0;
+        }
+        bool foreign = C.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM journal_line WHERE journal_id=@id AND currency<>'')", new { id }, tx);
         C.Execute("DELETE FROM journal WHERE id=@id", new { id }, tx);
+        if (foreign) new ForeignBooks(this).Reflow(j.Date, tx);
         return 0;
     });
 
@@ -464,8 +555,8 @@ public class Books(Database db)
         else
             C.Execute("UPDATE journal SET number=@Number,date=@Date,description=@Description WHERE id=@Id; DELETE FROM journal_line WHERE journal_id=@Id;", j, tx);
         foreach (var l in j.Lines)
-            C.Execute("INSERT INTO journal_line(journal_id,account,partner_id,debit,credit,note) VALUES(@id,@Account,@PartnerId,@Debit,@Credit,@Note)",
-                new { id, l.Account, l.PartnerId, l.Debit, l.Credit, l.Note }, tx);
+            C.Execute("INSERT INTO journal_line(journal_id,account,partner_id,debit,credit,note,currency,fx) VALUES(@id,@Account,@PartnerId,@Debit,@Credit,@Note,@Currency,@Fx)",
+                new { id, l.Account, l.PartnerId, l.Debit, l.Credit, l.Note, Currency = l.Currency ?? "", l.Fx }, tx);
         return id;
     }
 
@@ -524,11 +615,11 @@ public class Books(Database db)
     public (List<OpenItem> items, Dictionary<long, long> advances) OpenItems(string kind, DateTime asOf)
     {
         int sign = kind == Invoice.Sale ? 1 : -1;
-        var rows = C.Query<(long partner, DateTime date, string number, long net, long? invoiceId, DateTime? due, long? pays)>("""
-            SELECT l.partner_id, j.date, j.number, l.debit-l.credit, i.id, i.due_date, c.invoice_id
+        var rows = C.Query<(long partner, DateTime date, string number, long net, long? invoiceId, DateTime? due, long? pays, string? currency)>("""
+            SELECT l.partner_id, j.date, j.number, l.debit-l.credit, i.id, i.due_date, c.invoice_id, c.currency
             FROM journal_line l JOIN journal j ON j.id=l.journal_id
             LEFT JOIN invoice i ON i.journal_id=j.id LEFT JOIN cash c ON c.journal_id=j.id
-            WHERE l.account LIKE @acc || '%' AND l.partner_id IS NOT NULL AND j.date<=@asOf ORDER BY j.date, j.id
+            WHERE l.account LIKE @acc || '%' AND l.partner_id IS NOT NULL AND j.source<>'FXREV' AND j.date<=@asOf ORDER BY j.date, j.id
             """, new { acc = kind == Invoice.Sale ? "131" : "331", asOf }).AsList();
         var items = rows.Where(r => r.net * sign > 0).Select(r => new OpenItem
         {
@@ -536,7 +627,7 @@ public class Books(Database db)
             Amount = r.net * sign, Open = r.net * sign,
         }).OrderBy(i => i.Due).ThenBy(i => i.Date).ToList();
         var byInvoice = items.Where(i => i.InvoiceId != null).ToDictionary(i => i.InvoiceId!.Value);
-        var pool = new Dictionary<long, long>();
+        var pool = new Dictionary<long, long>(); var deposits = new Dictionary<long, long>();
         foreach (var r in rows.Where(r => r.net * sign < 0))
         {
             long pay = -r.net * sign;
@@ -545,13 +636,16 @@ public class Books(Database db)
                 long used = Math.Min(pay, target.Open);
                 target.Open -= used; pay -= used;
             }
-            if (pay > 0) pool[r.partner] = pool.GetValueOrDefault(r.partner) + pay;
+            // A foreign deposit belongs to a coming shipment; it must not pay off older invoices by itself.
+            var to = Fx.Foreign(r.currency) ? deposits : pool;
+            if (pay > 0) to[r.partner] = to.GetValueOrDefault(r.partner) + pay;
         }
         foreach (var i in items)
         {
             long used = Math.Min(pool.GetValueOrDefault(i.PartnerId), i.Open);
             if (used > 0) { i.Open -= used; pool[i.PartnerId] -= used; }
         }
+        foreach (var (p, v) in deposits) pool[p] = pool.GetValueOrDefault(p) + v;
         return (items, pool.Where(p => p.Value > 0).ToDictionary());
     }
 

@@ -170,6 +170,35 @@ public static class PdfFiles
         Save(d, file);
     }
 
+    /// <summary>English commercial invoice for export sales. Numbers use the English style buyers and banks expect.</summary>
+    public static void SaveCommercialInvoice(Invoice i, Partner buyer, IReadOnlyDictionary<long, Product> goods, Company co, string file)
+    {
+        var en = CultureInfo.GetCultureInfo("en-US"); string N(decimal v, string f) => v.ToString(f, en); string M(long cents) => N(cents / 100m, "#,##0.00");
+        var (d, s) = NewDoc(false, "Commercial Invoice " + i.Number);
+        P(s, co.NameEn != "" ? co.NameEn : co.Name, 13, true); P(s, "Address: " + (co.AddressEn != "" ? co.AddressEn : co.Address), 9); P(s, $"Tax code: {co.TaxCode}    Tel: {co.Phone}", 9, after: 12);
+        P(s, "COMMERCIAL INVOICE", 18, true, ParagraphAlignment.Center); P(s, $"No.: {(i.EInvoiceNo != "" ? i.EInvoiceNo : i.Number)}    Date: {i.Date.ToString("dd MMM yyyy", en)}", 10.5, al: ParagraphAlignment.Center, after: 10);
+        var h = NewTable(s, 3.2, 6, 3.2, 5.6); h.Borders.Width = 0;
+        void Pair(string a, string b, string c, string e) { var r = h.AddRow(); r.Cells[0].AddParagraph(a).Format.Font.Bold = true; r.Cells[1].AddParagraph(b); r.Cells[2].AddParagraph(c).Format.Font.Bold = true; r.Cells[3].AddParagraph(e); }
+        Pair("Buyer:", buyer.Name, "Contract No.:", i.ContractNo); Pair("Address:", buyer.Address, "Incoterms:", $"{i.Incoterm} {(i.Incoterm is "CIF" or "CFR" or "DAP" ? i.PortDischarge : i.PortLoading)}".Trim());
+        Pair("Port of loading:", i.PortLoading, "Vessel / Voyage:", i.Vessel); Pair("Destination:", i.PortDischarge, "Payment terms:", i.PaymentTerms);
+        P(s, "", 4);
+        var t = NewTable(s, 0.9, 6.6, 1.9, 2.3, 2.7, 3.2); HeadRow(t, ["No.", "Description of goods", "Unit", "Quantity", $"Unit price ({i.Currency})", $"Amount ({i.Currency})"]);
+        int n = 0;
+        foreach (var l in i.Lines)
+        {
+            var name = l.ProductId is { } id && goods.TryGetValue(id, out var g) && g.NameEn != "" ? g.NameEn : l.Description; var r = t.AddRow(); int c = 0;
+            foreach (var v in new[] { (++n).ToString(), name, UnitEn(l.Unit), N(l.Qty, "#,##0.###"), N(l.Price, "#,##0.00##"), M(l.FxAmount) }) r.Cells[c].AddParagraph(v).Format.Alignment = c++ switch { 0 or 2 => ParagraphAlignment.Center, 1 => ParagraphAlignment.Left, _ => ParagraphAlignment.Right };
+        }
+        void Sum(string label, string v, bool bold) { var r = t.AddRow(); r.Cells[0].MergeRight = 4; r.Format.Font.Bold = bold; r.Cells[0].AddParagraph(label).Format.Alignment = ParagraphAlignment.Right; r.Cells[5].AddParagraph(v).Format.Alignment = ParagraphAlignment.Right; }
+        long vat = i.Lines.Sum(l => l.FxVat); if (vat > 0) Sum("VAT", M(vat), false); Sum($"TOTAL ({i.Currency})", M(i.FxTotal), true);
+        P(s, "Say: " + EnglishWords.Money(i.FxTotal, i.Currency) + ".", 10, true, after: 8).Format.SpaceBefore = 7;
+        if (co.FxBankAccount != "") { P(s, "Payment to:", 10, true); P(s, "Beneficiary: " + (co.NameEn != "" ? co.NameEn : co.Name)); P(s, "Account No.: " + co.FxBankAccount); P(s, "Bank: " + co.FxBankName); P(s, "SWIFT: " + co.Swift); }
+        var sign = P(s, "For and on behalf of the Seller", 10, true, ParagraphAlignment.Right); sign.Format.SpaceBefore = 22; sign.Format.KeepWithNext = true; var who = P(s, co.Director, 10, al: ParagraphAlignment.Right); who.Format.SpaceBefore = 62;
+        Save(d, file);
+    }
+
+    static string UnitEn(string u) => u.Trim().ToLowerInvariant() switch { "tấn" or "tan" => "MT", "bao" => "Bag", "kg" => "KG", "thùng" => "Carton", "container" => "Container", _ => u };
+
     static void Fill(Row r, params string[] v)
     {
         r.VerticalAlignment = VerticalAlignment.Center;
@@ -191,7 +220,8 @@ public static class PdfFiles
         P(s, "Đơn vị: " + v.PartnerName, 11, after: 5);
         P(s, "Địa chỉ: " + address, 11, after: 5);
         P(s, (rc ? "Lý do nộp: " : "Lý do chi: ") + v.Reason, 11, after: 5);
-        P(s, "Số tiền: " + Text(v.Amount, ColKind.Money) + " đồng", 11, true, after: 5);
+        if (v.IsForeign) P(s, $"Số tiền: {Fx.Text(v.FxAmount, v.Currency)}    Tỷ giá: {Text(v.Rate, ColKind.Number)}", 11, true, after: 5);
+        P(s, (v.IsForeign ? "Quy đổi: " : "Số tiền: ") + Text(v.Amount, ColKind.Money) + " đồng", 11, true, after: 5);
         P(s, "Bằng chữ: " + VietWords.Money(v.Amount) + ".", 11, after: 5);
         P(s, "Kèm theo: ............ chứng từ gốc.", 11);
         Signatures(s, v.Date, ("Giám đốc", co.Director), ("Kế toán trưởng", co.Accountant), (rc ? "Người nộp tiền" : "Người nhận tiền", v.Person), ("Thủ quỹ", co.Cashier));

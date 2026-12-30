@@ -11,11 +11,11 @@ public class ReportsPage : PageBase
     [
         "Kết quả hoạt động kinh doanh", "Tình hình tài chính", "Bảng cân đối tài khoản", "Công nợ phải thu", "Công nợ phải trả", "Chi tiết công nợ một đối tượng",
         "Bảng kê hóa đơn bán ra", "Bảng kê hóa đơn mua vào", "Tổng hợp thuế GTGT", "Sổ nhật ký chung", "Sổ chi tiết tài khoản",
-        "Tồn kho theo từng kho", "Nhập - xuất - tồn", "Thẻ kho",
+        "Tồn kho theo từng kho", "Nhập - xuất - tồn", "Thẻ kho", "Công nợ ngoại tệ", "Sổ chi tiết ngoại tệ",
     ];
     readonly Books books; readonly Reports reports; readonly PeriodBar period = new(); public ListBox Menu { get; } = new() { Width = 250, FontSize = 15 };
     readonly DataGrid grid = new() { IsReadOnly = true, CanUserSortColumns = false }; readonly TextBlock title = new() { FontSize = 18, FontWeight = FontWeights.SemiBold }, sub = Ui.Hint(""), note = Ui.Hint("");
-    readonly SearchBox account, partner, product, warehouse; readonly FrameworkElement accountField, partnerField, productField, warehouseField;
+    readonly SearchBox account, partner, product, warehouse; readonly ComboBox currency = new() { Width = 100, ItemsSource = Fx.Currencies.Skip(1).ToList() }; readonly FrameworkElement currencyField, accountField, partnerField, productField, warehouseField;
     public Report? Current { get; private set; }
 
     public ReportsPage(Books books)
@@ -23,7 +23,8 @@ public class ReportsPage : PageBase
         this.books = books; reports = new(books); account = new SearchBox([]); partner = new SearchBox([]); product = new SearchBox([]); warehouse = new SearchBox([]);
         productField = Ui.Field("Hàng hóa", product, 280); warehouseField = Ui.Field("Kho (để trống: tất cả)", warehouse, 230);
         accountField = Ui.Field("Tài khoản", account, 340); partnerField = Ui.Field("Khách hàng / Nhà cung cấp", partner, 340);
-        period.Children.Add(accountField); period.Children.Add(partnerField); period.Children.Add(productField); period.Children.Add(warehouseField); product.Picked += () => Ui.Try(Run); warehouse.Picked += () => Ui.Try(Run);
+        currencyField = Ui.Field("Loại tiền", currency); currency.SelectedIndex = 0; currency.SelectionChanged += (_, _) => Ui.Try(Run);
+        period.Children.Add(accountField); period.Children.Add(currencyField); period.Children.Add(partnerField); period.Children.Add(productField); period.Children.Add(warehouseField); product.Picked += () => Ui.Try(Run); warehouse.Picked += () => Ui.Try(Run);
         foreach (var n in Names) Menu.Items.Add(new ListBoxItem { Content = n, Padding = new(12, 9, 8, 9) });
         Menu.SelectedIndex = 0; Menu.SelectionChanged += (_, _) => Ui.Try(Run); period.Changed += () => Ui.Try(Run); account.Picked += () => Ui.Try(Run); partner.Picked += () => Ui.Try(Run);
         var bar = Ui.Row(Ui.Btn("In / Xem PDF", () => { var r = Need(); Ui.OpenPdf(FileName(r), f => PdfFiles.Save(r, books.Company, f)); }, "Primary"), Ui.Btn("Xuất Excel", () => { var r = Need(); Ui.SaveExcel(FileName(r), f => ExcelFiles.Save(r, books.Company, f)); }));
@@ -47,12 +48,13 @@ public class ReportsPage : PageBase
     void Run()
     {
         int k = Menu.SelectedIndex; DateTime a = period.From, z = period.To;
-        accountField.Visibility = k == 10 ? Visibility.Visible : Visibility.Collapsed; partnerField.Visibility = k == 5 ? Visibility.Visible : Visibility.Collapsed; productField.Visibility = warehouseField.Visibility = k == 13 ? Visibility.Visible : Visibility.Collapsed;
+        if (k == 15 && account.Value is string now && !(Fx.ForeignAccount(now) || Books.NeedsPartner(now))) account.Value = "1122";
+        currencyField.Visibility = k == 15 ? Visibility.Visible : Visibility.Collapsed; accountField.Visibility = k is 10 or 15 ? Visibility.Visible : Visibility.Collapsed; partnerField.Visibility = k == 5 ? Visibility.Visible : Visibility.Collapsed; productField.Visibility = warehouseField.Visibility = k == 13 ? Visibility.Visible : Visibility.Collapsed;
         Current = a > z ? throw new UserError("Ngày bắt đầu phải trước ngày kết thúc.") : k switch
         {
             0 => reports.ProfitAndLoss(a, z), 1 => reports.BalanceSheet(a, z), 2 => reports.TrialBalance(a, z), 3 => reports.Aging("S", z), 4 => reports.Aging("P", z),
             5 => partner.Value is long id ? reports.PartnerStatement(id, a, z) : null, 6 => reports.VatList("S", a, z), 7 => reports.VatList("P", a, z), 8 => reports.VatSummary(a, z),
-            9 => reports.GeneralJournal(a, z), 11 => reports.StockOnHand(z), 12 => reports.StockMovement(a, z), 13 => product.Value is long g ? reports.StockCard(g, warehouse.Value as long?, a, z) : null, _ => account.Value is string acc ? reports.Ledger(acc, a, z) : null,
+            9 => reports.GeneralJournal(a, z), 11 => reports.StockOnHand(z), 12 => reports.StockMovement(a, z), 13 => product.Value is long g ? reports.StockCard(g, warehouse.Value as long?, a, z) : null, 14 => reports.ForeignOpen(z), 15 => reports.ForeignLedger((string)account.Value!, (string)currency.SelectedItem, a, z), _ => account.Value is string acc ? reports.Ledger(acc, a, z) : null,
         };
         Ui.Fill(grid, Current); title.Text = Current?.Title ?? Names[k]; sub.Text = Current?.Subtitle ?? (k == 13 ? "Chưa có hàng hóa theo dõi kho." : "Vui lòng chọn khách hàng hoặc nhà cung cấp ở trên."); note.Text = Current?.Note ?? "";
     }

@@ -62,7 +62,7 @@ public static class Ui
     static readonly (string start, string glyph)[] IconFor =
     [
         ("Lập ", "\uE710"), ("Nhập hóa đơn", "\uE710"), ("Thêm", "\uE710"), ("Mở / Sửa", "\uE70F"), ("Xóa", "\uE74D"), ("In ", "\uE749"), ("Lưu và in", "\uE749"), ("Lưu", "\uE74E"), ("Thu tiền", "\uE8C7"), ("Trả tiền", "\uE8C7"),
-        ("Xuất Excel", "\uE896"), ("Nhập từ Excel", "\uE898"), ("Ghi sổ", "\uE73E"), ("Cập nhật từ", "\uE72C"), ("Chuyển kho", "\uE8AB"), ("Kiểm kê", "\uE9D5"), ("Tính giá vốn", "\uE8EF"), ("Tồn đầu kỳ", "\uE7B8"), ("Khóa sổ", "\uE72E"),
+        ("Xuất Excel", "\uE896"), ("Nhập từ Excel", "\uE898"), ("Ghi sổ", "\uE73E"), ("Cập nhật từ", "\uE72C"), ("Chuyển kho", "\uE8AB"), ("Kiểm kê", "\uE9D5"), ("Tính giá vốn", "\uE8EF"), ("Đánh giá lại", "\uE8EF"), ("Tiền cọc", "\uE8C7"), ("Thông tin xuất khẩu", "\uE7E3"), ("Tồn đầu kỳ", "\uE7B8"), ("Khóa sổ", "\uE72E"),
         ("Mở khóa", "\uE785"), ("Sao lưu", "\uE78C"), ("Khôi phục", "\uE777"), ("Hướng dẫn", "\uE897"), ("Mở thư mục", "\uE838"),
     ];
     static string? Icon(string text) => IconFor.FirstOrDefault(i => text.StartsWith(i.start)).glyph;
@@ -99,6 +99,7 @@ public static class Ui
         System.Windows.Automation.AutomationProperties.SetName(input, label);
         if (!double.IsNaN(input.Width)) input.HorizontalAlignment = HorizontalAlignment.Left;
         var s = new StackPanel { Margin = new(0, 0, 14, 12), Width = width };
+        if (!double.IsNaN(width)) s.HorizontalAlignment = HorizontalAlignment.Left;
         s.Children.Add(Label(label)); s.Children.Add(input);
         return s;
     }
@@ -409,8 +410,10 @@ public class SearchBox : ComboBox
 /// <summary>Money or number input. Accepts formulas such as =1500000*12 and shows the result.</summary>
 public class NumBox : TextBox
 {
-    readonly bool whole;
+    bool whole;
     decimal value;
+    /// <summary>True for đồng, false when decimals are needed.</summary>
+    public bool Whole { get => whole; set { whole = value; Value = this.value; } }
     public event Action? ValueEdited;
     public NumBox(bool whole = true)
     {

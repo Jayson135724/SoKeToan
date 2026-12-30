@@ -8,7 +8,7 @@ public static class SampleData
         b.SaveCompany(new Company
         {
             Name = "Công ty TNHH Thương mại Mẫu Minh Họa", TaxCode = "0000000000", Address = "123 Đường Ví Dụ, TP. Hồ Chí Minh", Phone = "028 0000 0000",
-            BankAccount = "000123456789", BankName = "Ngân hàng Mẫu", Director = "Trần Văn Mẫu", Accountant = "Lê Thị Ví Dụ", Cashier = "Phạm Thị Thử",
+            BankAccount = "000123456789", BankName = "Ngân hàng Mẫu", NameEn = "SAMPLE RICE TRADING CO., LTD", AddressEn = "123 Vi Du Street, Ho Chi Minh City, Vietnam", FxBankAccount = "000987654321", FxBankName = "Sample Bank, Ho Chi Minh City Branch", Swift = "SAMPVNVX", Director = "Trần Văn Mẫu", Accountant = "Lê Thị Ví Dụ", Cashier = "Phạm Thị Thử",
         });
         b.SavePartners(
         [
@@ -21,9 +21,9 @@ public static class SampleData
         ]);
         b.SaveProducts(
         [
-            new() { Code = "ST25", Name = "Gạo thơm ST25", Unit = "kg", SalePrice = 27_000, BuyPrice = 22_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=50" },
-            new() { Code = "TAM5", Name = "Gạo trắng 5% tấm", Unit = "kg", SalePrice = 15_500, BuyPrice = 13_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=50" },
-            new() { Code = "JASMINE", Name = "Gạo Jasmine", Unit = "kg", SalePrice = 19_000, BuyPrice = 15_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=25" },
+            new() { Code = "ST25", Name = "Gạo thơm ST25", NameEn = "Vietnamese ST25 Fragrant Rice", Unit = "kg", SalePrice = 27_000, BuyPrice = 22_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=50" },
+            new() { Code = "TAM5", Name = "Gạo trắng 5% tấm", NameEn = "Vietnamese Long Grain White Rice, 5% broken", Unit = "kg", SalePrice = 15_500, BuyPrice = 13_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=50" },
+            new() { Code = "JASMINE", Name = "Gạo Jasmine", NameEn = "Vietnamese Jasmine Rice", Unit = "kg", SalePrice = 19_000, BuyPrice = 15_000, VatRate = 5, Stocked = true, Conversions = "Tấn=1000; Bao=25" },
             new() { Code = "DV-VC", Name = "Dịch vụ vận chuyển", Unit = "Chuyến", SalePrice = 3_500_000, RevenueAccount = "5113" },
         ]);
         var stock = new Stock(b);
@@ -68,6 +68,7 @@ public static class SampleData
             ContraAccount = i.Kind == Invoice.Sale ? "131" : "331", Amount = amount, Reason = "Thanh toán hóa đơn " + i.Number,
         });
 
+        var deposit = new List<long>();
         for (int m = 0; m < 3; m++)
         {
             var s = m0.AddMonths(m);
@@ -87,12 +88,30 @@ public static class SampleData
             Doc("P", D(12), 10, sup[1], $"1C26T-{9000 + m}", power);
             Pay(p2, D(8), p2.Total);
             if (m == 0) Pay(p1, D(28), p1.Total);
-            var s1 = Doc("S", D(6), 30, cust[0], $"1C26M-{100 + 3 * m}", Line("ST25", 45, true, port, 0), Line("TAM5", 50, true, port, 0));
+            decimal rate = 26_250 + 65 * m;
+            var s1 = new Invoice
+            {
+                Kind = "S", Date = D(6), DueDate = D(6).AddDays(30), PartnerId = cust[0].Id, EInvoiceNo = $"1C26M-{100 + 3 * m}", Currency = "USD", Rate = rate, DepositIds = [.. deposit],
+                ContractNo = $"HS-{2026 + m:0000}/EX", Incoterm = "FOB", PortLoading = "Ho Chi Minh City Port, Vietnam", PortDischarge = "Singapore", Vessel = "SAMPLE STAR V.0" + (12 + m), PaymentTerms = "30% deposit by T/T, 70% against copy of B/L",
+                Lines = [Line("ST25", 45, true, port, 0), Line("TAM5", 50, true, port, 0)],
+            };
+            (s1.Lines[0].Price, s1.Lines[1].Price) = (1_030, 590); foreach (var l in s1.Lines) Fx.ComputeLine(l, rate);
+            b.SaveInvoice(s1); deposit.Clear();
+            void Dollars(string kind, DateTime date, decimal usd, decimal at, long? invoice, string contra, string reason)
+            {
+                var v = new CashVoucher { Kind = kind, Date = date, Currency = "USD", Rate = at, FxAmount = Fx.Cents(usd), MoneyAccount = "1122", ContraAccount = contra, PartnerId = contra == "131" ? cust[0].Id : null, InvoiceId = invoice, Reason = reason };
+                b.SaveCash(v); if (contra == "131" && invoice == null) deposit.Add(v.Id);
+            }
+            if (m < 2)
+            {
+                Dollars("T", D(25), 75_850 - (m == 0 ? 0 : 22_000), rate + 40, s1.Id, "131", "Thu tiền xuất khẩu hóa đơn " + s1.Number);
+                Dollars("T", D(26), 22_000, rate + 30, null, "131", "Khách đặt cọc lô hàng tháng sau");
+                Dollars("C", D(27), 80_000, rate + 55, null, "1121", "Bán ngoại tệ cho ngân hàng");
+            }
             var truck = new InvoiceLine { ProductId = prod["DV-VC"].Id, Description = "Dịch vụ vận chuyển", Unit = "Chuyến", Qty = 2, Price = 3_500_000, VatRate = s <= new DateTime(2026, 12, 31) ? 8 : 10, Account = "5113" };
             Books.ComputeLine(truck);
             var s2 = Doc("S", D(11), 15, cust[1], $"1C26M-{101 + 3 * m}", Line("JASMINE", 8, true, canTho), truck);
             Doc("S", D(18), 30, cust[2], $"1C26M-{102 + 3 * m}", Line("TAM5", 40 + 2 * m, true, canTho));
-            if (m < 2) Pay(s1, D(27), s1.Total);
             Pay(s2, D(14), m == 0 ? s2.Total : 10_000_000, "1111");
             if (m < 2)
             {
