@@ -1,0 +1,10 @@
+SỔ KẾ TOÁN - ĐỌC TRƯỚC KHI DÙNG
+
+1. Giải nén toàn bộ tệp zip ra một thư mục, ví dụ D:\SoKeToan. Không chạy phần mềm ngay trong tệp zip.
+2. Bấm đúp SoKeToan.exe. Không cần cài đặt thêm gì.
+3. Lần đầu mở, Windows có thể hiện "Windows protected your PC" vì phần mềm chưa có chữ ký số.
+   Bấm "More info" (Thông tin thêm), rồi "Run anyway" (Vẫn chạy).
+4. Để có biểu tượng ngoài màn hình: bấm chuột phải vào SoKeToan.exe, chọn Send to, Desktop.
+
+Hướng dẫn sử dụng có trong phần mềm, nút "Hướng dẫn sử dụng" ở góc dưới bên trái.
+Dữ liệu được tự sao lưu mỗi khi đóng, vào thư mục Documents\So Ke Toan\Sao luu. Nên chép ra USB mỗi tuần.
