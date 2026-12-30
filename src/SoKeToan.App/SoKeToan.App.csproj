@@ -7,7 +7,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>SoKeToan</AssemblyName>
     <RootNamespace>SoKeToan.App</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Sổ Kế Toán</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <ApplicationIcon>app.ico</ApplicationIcon>
@@ -16,6 +16,7 @@
     <Using Include="System.IO" />
     <Resource Include="app.ico" />
     <EmbeddedResource Include="..\..\docs\HuongDan.md" LogicalName="HuongDan.md" />
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="Notices.txt" />
     <ProjectReference Include="..\SoKeToan.Core\SoKeToan.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -28,6 +28,21 @@ public partial class App : Application
         Ui.HideDateHint();
         DispatcherUnhandledException += (_, a) => { a.Handled = true; Report(a.Exception); };
 
+        int root = Array.IndexOf(e.Args, "--install-root"); // test installs stay inside one folder
+        var setup = root >= 0 && root + 1 < e.Args.Length ? Installer.ForTest(e.Args[root + 1]) : Installer.ForUser();
+        if (e.Args.Contains("--uninstall"))
+        {
+            if (Dialogs.Confirm("Gỡ phần mềm Sổ Kế Toán khỏi máy này?\n\nDữ liệu kế toán và các bản sao lưu vẫn được giữ lại.", "Gỡ phần mềm")) Ui.Try(setup.Uninstall);
+            Shutdown(); return;
+        }
+        if (Path.GetFileName(Environment.ProcessPath!).StartsWith(Installer.SetupPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            int d = Array.IndexOf(e.Args, "--data");
+            new InstallWindow(setup, Environment.ProcessPath!, d >= 0 && d + 1 < e.Args.Length ? $"--data \"{e.Args[d + 1]}\"" : "").ShowDialog();
+            Shutdown(); return;
+        }
+
         Demo = e.Args.Contains("--demo");
         int at = Array.IndexOf(e.Args, "--data"); // separate data folder, used for testing
         if (at >= 0 && at + 1 < e.Args.Length) { DataFolder = Path.GetFullPath(e.Args[at + 1]); UserFolder = Path.Combine(DataFolder, "So Ke Toan"); }

@@ -88,7 +88,7 @@ public class UiTests
         UiThread.Shot(UiThread.Open(new InvoiceWindow(b, "S", i.Id)), "w1"); UiThread.Shot(UiThread.Open(new InvoiceWindow(b, "P")), "w2");
         UiThread.Shot(UiThread.Open(new CashWindow(b, "T", invoice: i)), "w3"); UiThread.Shot(UiThread.Open(new JournalWindow(b, new Journal())), "w4");
         UiThread.Shot(UiThread.Open(new JournalWindow(b, b.OpeningBalance()!)), "w5"); UiThread.Shot(UiThread.Open(new PartnerWindow(b, true)), "w6");
-        UiThread.Shot(UiThread.Open(new WelcomeWindow(b)), "w7"); UiThread.Shot(UiThread.Open(new HelpWindow()), "w8"); Assert.Empty(said);
+        UiThread.Shot(UiThread.Open(new WelcomeWindow(b)), "w7"); UiThread.Shot(UiThread.Open(new HelpWindow()), "w8"); UiThread.Shot(UiThread.Open(new InstallWindow(Installer.ForTest(Path.Combine(Path.GetTempPath(), "none")), "")), "w9"); Assert.Empty(said);
     });
 
     [Theory]

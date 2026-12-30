@@ -1,6 +1,7 @@
 # Hướng dẫn sử dụng Sổ Kế Toán
 
 ## Bắt đầu lần đầu
+- Sau khi cài đặt, mở phần mềm bằng cách bấm đúp biểu tượng Sổ Kế Toán trên màn hình chính.
 1. Mở phần mềm, nhập tên và thông tin đơn vị, bấm Bắt đầu sử dụng.
 2. Vào Danh mục, nhập khách hàng, nhà cung cấp, hàng hóa và nhân viên. Nếu đã có sẵn trong Excel, bấm Xuất Excel để lấy tệp mẫu, dán dữ liệu vào rồi bấm Nhập từ Excel.
 3. Vào Nhật ký chung, bấm Số dư đầu kỳ và nhập số dư các tài khoản. Tổng Nợ phải bằng tổng Có thì mới lưu được.
@@ -45,4 +46,4 @@
 ## Giữ an toàn dữ liệu
 - Phần mềm tự sao lưu mỗi khi đóng, vào thư mục Documents, So Ke Toan, Sao luu.
 - Mỗi tuần nên bấm Sao lưu ngay và chép ra USB.
-- Đổi máy tính: cài phần mềm trên máy mới, vào Cài đặt, bấm Khôi phục từ bản sao lưu.
+- Đổi máy tính: chép tệp CaiDat-SoKeToan.exe và bản sao lưu sang máy mới, bấm đúp để cài, rồi vào Cài đặt, bấm Khôi phục từ bản sao lưu.

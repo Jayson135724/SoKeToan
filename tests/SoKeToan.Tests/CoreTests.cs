@@ -318,6 +318,27 @@ public class BooksTests
     }
 }
 
+public class InstallerTests
+{
+    [Fact]
+    public void InstallUpdateUninstall()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "skt cài đặt " + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        var i = SoKeToan.App.Installer.ForTest(root); var src = Path.Combine(root, "CaiDat-SoKeToan.exe"); var link = Path.Combine(root, "Desktop", SoKeToan.App.Installer.LinkName);
+        File.WriteAllText(src, "v1"); i.Install(src);
+        Assert.True(i.Installed && File.Exists(link) && File.Exists(Path.Combine(root, "StartMenu", SoKeToan.App.Installer.LinkName)));
+        File.WriteAllText(src, "v2"); i.Install(src); Assert.Equal("v2", File.ReadAllText(i.Exe));
+        File.WriteAllText(src, "v3");
+        using (File.Open(i.Exe, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.Contains("đang mở", Assert.Throws<UserError>(() => i.Install(src)).Message);
+        Assert.Equal("v2", File.ReadAllText(i.Exe)); // the working version survives a refused update
+        i.Uninstall(); Assert.False(File.Exists(link));
+        for (int n = 0; n < 60 && Directory.Exists(Path.Combine(root, "Programs")); n++) Thread.Sleep(200);
+        Assert.False(Directory.Exists(Path.Combine(root, "Programs")));
+        Assert.Null(Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SoKeToan-Test"));
+        Directory.Delete(root, true);
+    }
+}
+
 public class FileTests
 {
     static IEnumerable<Report> All(Reports r, Books b)

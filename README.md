@@ -34,14 +34,18 @@ A Windows desktop accounting app for small Vietnamese businesses. It is offline,
 - **Money is stored as whole đồng**, never floating point
 - **Tests** cover hand-worked payroll and tax cases, randomized bookkeeping that must stay balanced in every report, Excel formulas recalculated and compared with the app, and window tests that type with real key events
 
-## Run it
+## Install
+
+Download `CaiDat-SoKeToan.exe` from [Releases](https://github.com/Jayson135724/SoKeToan/releases), double-click it and press the one button. It installs for the current user without administrator rights, adds a desktop icon and opens the app. Running a newer version the same way updates it and keeps the data. The file is not code-signed, so Windows may ask for confirmation the first time: choose **More info**, then **Run anyway**.
+
+## Build it
 
 Requires Windows 10 or 11 and the .NET 10 SDK.
 
 ```powershell
 dotnet run --project src/SoKeToan.App -- --demo   # sample company, separate data
 dotnet test tests/SoKeToan.Tests                  # all tests
-./publish.ps1                                     # single .exe in dist/, no .NET needed on the target PC
+./publish.ps1                                     # installer in dist/, no .NET needed on the target PC
 ```
 
 ## Limits
