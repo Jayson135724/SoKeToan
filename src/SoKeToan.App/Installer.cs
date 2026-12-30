@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
@@ -50,12 +52,25 @@ public class Installer(string programs, string desktop, string startMenu, string
     void Link(string folder)
     {
         Directory.CreateDirectory(folder);
-        // The Windows shortcut writer cannot save Vietnamese file names on every PC, so save plainly and rename.
-        var plain = Path.Combine(folder, "SoKeToan.lnk");
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        dynamic link = shell.CreateShortcut(plain);
-        link.TargetPath = Exe; link.WorkingDirectory = programs; link.IconLocation = Exe + ",0"; link.Save();
-        File.Move(plain, Path.Combine(folder, LinkName), true);
+        // Not WScript.Shell: it fails when the Windows user name has Vietnamese letters.
+        var link = (IShellLinkW)new ShellLink();
+        link.SetPath(Exe); link.SetWorkingDirectory(programs); link.SetIconLocation(Exe, 0);
+        ((IPersistFile)link).Save(Path.Combine(folder, LinkName), true);
+        Marshal.FinalReleaseComObject(link);
+    }
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink;
+
+    // Methods must stay in this order: it is the layout Windows expects. Unused ones are only placeholders.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW
+    {
+        void GetPath(); void GetIDList(); void SetIDList(); void GetDescription(); void SetDescription(); void GetWorkingDirectory();
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+        void GetArguments(); void SetArguments(); void GetHotkey(); void SetHotkey(); void GetShowCmd(); void SetShowCmd(); void GetIconLocation();
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath(); void Resolve();
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
     }
 
     /// <summary>Removes the program and its icons. The running .exe is deleted a moment after it exits.</summary>
